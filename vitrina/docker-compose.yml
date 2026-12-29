@@ -1,0 +1,29 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:?укажите BOT_TOKEN в .env}
+      DATA_KEY: ${DATA_KEY:?укажите DATA_KEY в .env}
+      PUBLIC_URL: https://${DOMAIN:?укажите DOMAIN в .env}
+      RIOT_AUTH_MODE: ${RIOT_AUTH_MODE:-code}
+      RIOT_DPOP: ${RIOT_DPOP:-true}
+    volumes:
+      - data:/srv/data
+
+  # Выпускает и продлевает HTTPS-сертификат. Mini App открывается только по HTTPS.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to app:8000
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy:/data
+    depends_on:
+      - app
+
+volumes:
+  data:
+  caddy:

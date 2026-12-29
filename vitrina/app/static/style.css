@@ -1,0 +1,108 @@
+@font-face{font-family:"Sofia";font-weight:1 1000;font-display:swap;src:url(fonts/sofia-sans-latin-wght-normal.woff2) format("woff2")}
+@font-face{font-family:"Sofia";font-weight:1 1000;font-display:swap;src:url(fonts/sofia-sans-cyrillic-wght-normal.woff2) format("woff2");unicode-range:U+301,U+400-45F,U+490-491,U+2116}
+@font-face{font-family:"Sofia Rack";font-weight:1 1000;font-display:swap;src:url(fonts/sofia-sans-extra-condensed-latin-wght-normal.woff2) format("woff2")}
+@font-face{font-family:"Sofia Rack";font-weight:1 1000;font-display:swap;src:url(fonts/sofia-sans-extra-condensed-cyrillic-wght-normal.woff2) format("woff2");unicode-range:U+301,U+400-45F,U+490-491,U+2116}
+
+:root{
+  --wall:#dde2e3; --panel:#cfd6d8; --text:#12191d; --muted:#4a565c; --line:#b3bdc0; --danger:#a3222c;
+  --ink:#12191d; --action:#12191d; --action-text:#f2f5f5;
+  --select:#74b2ea; --deluxe:#35b89f; --premium:#e47ba7; --ultra:#f5cf55; --exclusive:#f49c62; --plain:#aebabf;
+  --pad:16px;
+}
+:root[data-scheme=dark]{
+  --wall:#1f292e; --panel:#2a363c; --text:#e9eeee; --muted:#a5b3b8; --line:#43525a; --danger:#ff9a9f;
+  --action:#e9eeee; --action-text:#12191d;
+}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html{background:var(--wall);-webkit-text-size-adjust:100%}
+body{color:var(--text);font:400 17px/1.4 "Sofia",system-ui,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+main{max-width:640px;margin:0 auto}
+ul,ol{list-style:none;padding:0}
+h1,h2,.name,.price{font-family:"Sofia Rack","Sofia",sans-serif;font-weight:750;line-height:1;text-wrap:balance}
+h1{font-size:40px}
+h2{font-size:30px}
+:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+
+.btn{font:650 17px/1.2 "Sofia",sans-serif;min-height:48px;padding:12px 20px;border:0;border-radius:6px;background:var(--action);color:var(--action-text);cursor:pointer}
+.btn-quiet{background:transparent;color:var(--text);box-shadow:inset 0 0 0 2px var(--line)}
+.btn:disabled{opacity:.5;cursor:default}
+.link{font:600 16px/1.2 "Sofia",sans-serif;min-height:44px;padding:0;border:0;background:none;color:var(--text);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;cursor:pointer}
+.link:disabled{opacity:.5}
+.danger,.error{color:var(--danger)}
+.error{font-weight:600}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* Шапка магазина */
+.top{display:grid;grid-template-columns:1fr auto;align-items:baseline;padding:14px var(--pad) 0;column-gap:12px}
+.wallet{font-weight:650;font-variant-numeric:tabular-nums}
+.timer{color:var(--muted)}
+.timer time{color:var(--text);font-weight:650;font-variant-numeric:tabular-nums}
+.drain{grid-column:1/-1;height:4px;margin:2px calc(var(--pad)*-1) 0;background:var(--panel)}
+.drain i{display:block;height:100%;background:var(--text);transform-origin:left}
+
+/* Стойка: каждый скин — полоса во всю ширину, цвет полосы — его редкость */
+.rack li{--tier:var(--plain);position:relative;display:grid;grid-template:auto 1fr/minmax(0,1fr) auto;gap:0 12px;min-height:138px;padding:13px var(--pad) 12px;background:var(--tier);color:var(--ink);overflow:hidden}
+.name{font-size:29px;z-index:1}
+.rack .name{grid-column:1/-1}
+.rack .cost{align-self:end;z-index:1}
+.price{display:block;font-size:29px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tier{font-size:15px;font-weight:600}
+.rack img{position:absolute;right:-14px;bottom:8px;width:min(72%,430px);height:88px;object-fit:contain;object-position:right center}
+[data-tier=select]{--tier:var(--select)!important}
+[data-tier=deluxe]{--tier:var(--deluxe)!important}
+[data-tier=premium]{--tier:var(--premium)!important}
+[data-tier=ultra]{--tier:var(--ultra)!important}
+[data-tier=exclusive]{--tier:var(--exclusive)!important}
+.rack.loading li{background:var(--panel)}
+.rack.loading li+li{border-top:1px solid var(--wall)}
+
+/* Ночной рынок */
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:32px var(--pad) 12px}
+.head p{color:var(--muted)}
+.tiles{display:grid;grid-template-columns:1fr 1fr}
+.tiles li{--tier:var(--plain);display:flex;flex-direction:column;min-height:188px;padding:12px var(--pad) 12px;background:var(--tier);color:var(--ink)}
+.tiles .name{font-size:23px;min-height:46px}
+.tiles img{width:100%;height:58px;margin:8px 0;object-fit:contain}
+.tiles .cost{margin-top:auto}
+.tiles .tier{display:block}
+.tiles s{font-weight:500}
+
+/* Наборы */
+.bundles img{display:block;width:100%;aspect-ratio:1648/804;object-fit:cover;background:var(--panel)}
+.bundles li{padding-bottom:16px}
+.bundles .cap{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px var(--pad) 0}
+.bundles small{font-size:16px;color:var(--muted);grid-column:1/-1}
+
+/* Настройки */
+.settings{padding:32px var(--pad) 8px}
+.settings h2{margin-bottom:8px}
+.field{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:56px;border-top:1px solid var(--line)}
+.field p{overflow-wrap:anywhere}
+.field .link{flex:none}
+select{font:600 17px "Sofia",sans-serif;min-height:44px;padding:0 10px;border:0;border-radius:6px;background:var(--panel);color:var(--text)}
+input[type=checkbox]{appearance:none;flex:none;width:56px;height:32px;border-radius:16px;background:var(--line);position:relative;cursor:pointer;transition:background .15s}
+input[type=checkbox]::after{content:"";position:absolute;inset:4px auto 4px 4px;width:24px;border-radius:50%;background:var(--wall);transition:transform .15s}
+input[type=checkbox]:checked{background:var(--text)}
+input[type=checkbox]:checked::after{transform:translateX(24px)}
+footer{padding:20px var(--pad) 28px;font-size:15px;color:var(--muted)}
+
+/* Вход и сообщения */
+.login{padding:24px var(--pad) 32px;display:grid;gap:20px;justify-items:start}
+.steps{counter-reset:s;display:grid;gap:24px;width:100%}
+.steps li{counter-increment:s;display:grid;gap:12px;justify-items:start;padding-left:40px;position:relative}
+.steps li::before{content:counter(s);position:absolute;left:0;top:-4px;font:750 34px/1 "Sofia Rack",sans-serif}
+.sample{padding:8px 12px;border-radius:6px;background:var(--panel);overflow-wrap:anywhere}
+form{display:grid;gap:12px;width:100%}
+textarea{width:100%;font:400 16px/1.35 "Sofia",sans-serif;padding:12px;border:2px solid var(--line);border-radius:6px;background:transparent;color:var(--text);resize:none}
+textarea::placeholder{color:var(--muted)}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.terms{display:grid;gap:10px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted)}
+.terms h2{font-size:24px;color:var(--text)}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.notice{padding:14px var(--pad);background:var(--ultra);color:var(--ink);font-weight:600}
+.login .notice{border-radius:6px;width:100%}
+.notice-row{display:flex;gap:16px;align-items:center;justify-content:space-between}
+.notice-row .btn{background:var(--ink);color:#f2f5f5;flex:none}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}

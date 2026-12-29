@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Витрина</title>
+  <link rel="preload" href="/static/fonts/sofia-sans-extra-condensed-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <script src="/static/app.js" type="module"></script>
+</head>
+<body>
+  <main id="view" aria-live="polite"></main>
+
+  <template id="t-login">
+    <section class="login">
+      <p class="notice" data-slot="reason" hidden></p>
+      <h1>Подключите аккаунт Riot, и магазин будет появляться здесь каждый день</h1>
+      <ol class="steps">
+        <li>
+          <p>Войдите на сайте Riot. Пароль вы вводите только там.</p>
+          <button class="btn" data-act="open">Войти через Riot</button>
+        </li>
+        <li>
+          <p>После входа браузер напишет, что страница не открывается. Так и должно быть. Скопируйте адрес из адресной строки целиком.</p>
+          <p class="sample">http://localhost/redirect?code=…</p>
+        </li>
+        <li>
+          <p>Вставьте адрес сюда.</p>
+          <form>
+            <label class="visually-hidden" for="link">Адрес после входа</label>
+            <textarea id="link" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://localhost/redirect?code="></textarea>
+            <p class="error" role="alert" data-slot="error" hidden></p>
+            <div class="row">
+              <button type="button" class="btn btn-quiet" data-act="paste">Вставить</button>
+              <button type="submit" class="btn">Подключить</button>
+            </div>
+          </form>
+        </li>
+      </ol>
+      <div class="terms">
+        <h2>Что важно знать</h2>
+        <p>Сервер хранит ключ доступа к аккаунту в зашифрованном виде. Ключ позволяет больше, чем смотреть магазин, поэтому подключайтесь, только если доверяете владельцу бота. Удалить ключ можно в настройках.</p>
+        <p>Riot не одобряет сторонний просмотр магазина. Гарантии, что к аккаунту не будет претензий, нет.</p>
+      </div>
+    </section>
+  </template>
+
+  <template id="t-region">
+    <section class="login">
+      <h1>Выберите регион аккаунта</h1>
+      <p>Riot не сообщил его автоматически. Для России и СНГ это обычно Европа.</p>
+      <p class="error" role="alert" data-slot="error" hidden></p>
+      <div class="choices" data-slot="choices"></div>
+    </section>
+  </template>
+
+  <template id="t-store">
+    <header class="top">
+      <h1>Магазин</h1>
+      <p class="wallet" data-slot="wallet"></p>
+      <p class="timer">Сменится через <time data-slot="timer"></time></p>
+      <button class="link" data-act="refresh">Обновить</button>
+      <div class="drain" aria-hidden="true"><i data-slot="drain"></i></div>
+    </header>
+    <div class="notice notice-row" data-slot="notice" hidden>
+      <p>Riot завершил сессию. Чтобы увидеть завтрашний магазин, войдите ещё раз.</p>
+      <button class="btn" data-act="relogin">Войти</button>
+    </div>
+    <ul class="rack" data-slot="skins"></ul>
+    <section data-slot="night" hidden>
+      <div class="head"><h2>Ночной рынок</h2><p data-slot="night-left"></p></div>
+      <ul class="tiles" data-slot="night-items"></ul>
+    </section>
+    <section data-slot="bundles-wrap" hidden>
+      <div class="head"><h2>Наборы</h2></div>
+      <ul class="bundles" data-slot="bundles"></ul>
+    </section>
+    <section class="settings">
+      <h2>Настройки</h2>
+      <div class="field">
+        <label for="notify">Присылать магазин каждый день</label>
+        <input type="checkbox" role="switch" id="notify">
+      </div>
+      <div class="field">
+        <label for="hour">Время сообщения</label>
+        <select id="hour"></select>
+      </div>
+      <div class="field">
+        <label for="region">Регион</label>
+        <select id="region"></select>
+      </div>
+      <div class="field">
+        <p data-slot="name"></p>
+        <button class="link danger" data-act="unlink">Отключить аккаунт</button>
+      </div>
+      <p class="error" role="alert" data-slot="error" hidden></p>
+    </section>
+    <footer>Неофициальный сервис, не связан с Riot Games и не одобрен ими. VALORANT и изображения предметов принадлежат Riot Games.</footer>
+  </template>
+
+  <template id="t-message">
+    <section class="login">
+      <h1 data-slot="title"></h1>
+      <p data-slot="text"></p>
+      <button class="btn" data-act="retry">Попробовать ещё раз</button>
+    </section>
+  </template>
+</body>
+</html>

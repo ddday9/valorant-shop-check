@@ -1,0 +1,91 @@
+import time
+from collections import deque
+
+import pytest
+from aiogram import Bot
+from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.base import BaseSession
+from aiogram.methods import DeleteMessage, SendMessage
+from aiogram.types import Chat, Message, Update, User
+
+from app.bot import build_dispatcher
+from scripts.check_riot import try_variant
+from tests.test_service import ME, link
+
+URL = "https://app.example"
+dispatcher = build_dispatcher(None, URL)
+
+
+class RecordingSession(BaseSession):
+    def __init__(self):
+        super().__init__()
+        self.sent = deque()
+
+    async def make_request(self, bot, method, timeout=None):  # noqa: ASYNC109
+        self.sent.append(method)
+        return True
+
+    async def close(self):
+        pass
+
+    async def stream_content(self, *args, **kwargs):
+        yield b""
+
+
+@pytest.fixture
+def say(service):
+    session = RecordingSession()
+    bot = Bot("1:T", session=session, default=DefaultBotProperties(parse_mode="HTML"))
+
+    async def _say(text, chat_type="private"):
+        session.sent.clear()
+        message = Message(
+            message_id=1,
+            date=int(time.time()),
+            chat=Chat(id=ME, type=chat_type),
+            from_user=User(id=ME, is_bot=False, first_name="T"),
+            text=text,
+        )
+        await dispatcher.feed_update(bot, Update(update_id=1, message=message), service=service)
+        return list(session.sent)
+
+    return _say
+
+
+async def test_start_opens_the_app(say):
+    (reply,) = await say("/start")
+    assert reply.reply_markup.inline_keyboard[0][0].web_app.url == URL
+
+
+async def test_store_requires_account_then_shows_items(say, service, riot):
+    (reply,) = await say("/store")
+    assert "подключите аккаунт" in reply.text
+    await link(service, riot)
+    (reply,) = await say("/store")
+    assert "Вандал «Полярная сова»: 1\u00a0775 VP" in reply.text
+
+
+async def test_login_link_in_chat_is_deleted(say, service, riot):
+    pasted = riot.login(await service.link_start(ME))
+    deleted, reply = await say(pasted)
+    assert isinstance(deleted, DeleteMessage) and isinstance(reply, SendMessage)
+    assert "Снегирь#RU1 подключён" in reply.text
+    assert (await service.profile(ME))["linked"]
+    await say("/logout")
+    assert not (await service.profile(ME))["linked"]
+
+
+async def test_groups_are_ignored(say):
+    assert await say("/store", chat_type="group") == []
+
+
+@pytest.mark.parametrize(("mode", "dpop"), [("code", True), ("code", False), ("implicit", False)])
+async def test_check_script(riot, monkeypatch, mode, dpop):
+    monkeypatch.setattr("webbrowser.open", lambda _: True)
+    out = []
+    await try_variant(
+        riot.client(), mode, dpop, None, ask=lambda _: riot.login(out[0].split("\n\n")[1]), say=out.append
+    )
+    text = "\n".join(out)
+    assert "Полярная сова" in text and ("Автообновление работает" in text) == (mode == "code")
+    assert not any(t in text for t in [*riot.access_tokens, *riot.refresh_tokens])
