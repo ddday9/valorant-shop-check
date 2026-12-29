@@ -6,6 +6,7 @@ const REGIONS = {
 };
 const DAY = 86400;
 const PAGE = 24;
+const HERO = "ba42fe63-457a-78ce-4499-47950a698129";  // Vandal «Жнец» на экране входа
 const sheet = document.getElementById("sheet");
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
 let me = null;
@@ -42,6 +43,8 @@ function show(id) {
   clearInterval(timer);
   onReturn = null;
   view.replaceChildren(document.getElementById(id).content.cloneNode(true));
+  addIcons(view);
+  window.scrollTo(0, 0);
   return (name) => view.querySelector(`[data-slot="${name}"]`);
 }
 
@@ -67,7 +70,6 @@ function fail(slot, error) {
 }
 
 const num = (n) => n.toLocaleString("ru-RU");
-const vp = (n) => (n == null ? "Цена неизвестна" : `${num(n)} VP`);
 
 function plural(n, one, few, many) {
   const d = n % 10, h = n % 100;
@@ -82,11 +84,35 @@ function left(expireAt) {
     : `ещё ${n} ${plural(n, "час", "часа", "часов")}`;
 }
 
+const ICONS = {
+  bag: "M5 8h14l1 12H4L5 8Zm4 3V7a3 3 0 0 1 6 0v4",
+  grid: "M4 6.5A2.5 2.5 0 0 1 6.5 4H10v6H4V6.5ZM14 4h3.5A2.5 2.5 0 0 1 20 6.5V10h-6V4ZM4 14h6v6H6.5A2.5 2.5 0 0 1 4 17.500V14Zm10 0h6v3.500a2.5 2.5 0 0 1-2.500 2.500H14v-6Z",
+  heart: "M12 20.500 3.900 12.600a5.200 5.200 0 0 1 7.400-7.400l.7.7.7-.7a5.200 5.200 0 0 1 7.400 7.400L12 20.500Z",
+  refresh: "M20 11a8 8 0 1 0-1.700 6M20 4v7h-7",
+  search: "M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13ZM20 20l-4.800-4.800",
+  close: "M6 6l12 12M18 6 6 18",
+};
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "i");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+function addIcons(root) {
+  for (const node of root.querySelectorAll("[data-icon]")) node.prepend(icon(node.dataset.icon));
+}
+
 // Скин на подложке. Если изображения нет, честно пишем об этом: пустое место непонятно.
 function stage(src, name, lazy = true) {
   const box = el("span", { className: "stage" });
   const img = el("img", { alt: name, decoding: "async", loading: lazy ? "lazy" : "eager" });
-  img.addEventListener("error", () => { box.textContent = "Изображение не загрузилось"; });
+  img.addEventListener("error", () => { box.textContent = "Изображение не загрузилось"; box.classList.add("empty"); });
   img.src = src;
   box.append(img);
   return box;
@@ -94,17 +120,25 @@ function stage(src, name, lazy = true) {
 
 const skinImage = (id, variant = 0) => `/img/skin/${id}/${variant}.png`;
 
-const HEART = "M12 20.5 3.9 12.6a5.2 5.2 0 0 1 7.4-7.4l.7.7.7-.7a5.2 5.2 0 0 1 7.4 7.4z";
+// «Vandal «Жнец»» -> оружие отдельно, название скина отдельно
+function nameParts(item) {
+  const found = item.name.match(/^(.+?) «(.+)»$/);
+  // Без кавычек в каталоге идёт только холодное оружие: «Гнев Земли», «Power Fist»
+  return found ? [found[1], found[2]] : ["Ближний бой", item.name];
+}
+
+function price(item) {
+  const node = el("span", { className: "price" });
+  if (item.price == null) node.textContent = "Цена неизвестна";
+  else node.append(num(item.price) + " ", el("small", { className: "vp", textContent: "VP" }));
+  if (item.discount) {
+    node.prepend(el("span", { className: "was" }, el("s", { textContent: num(item.base_price) }), el("b", { textContent: `−${item.discount}%` })));
+  }
+  return node;
+}
 
 function heart(id) {
-  const button = el("button", { className: "fav", type: "button" });
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", HEART);
-  svg.append(path);
-  button.append(svg);
+  const button = el("button", { className: "fav", type: "button" }, icon("heart"));
   button.dataset.fav = id;
   button.addEventListener("click", () => toggleFavorite(id));
   paintHeart(button);
@@ -125,7 +159,7 @@ async function toggleFavorite(id) {
   } catch (e) {
     return notify(e.message);
   }
-  document.querySelectorAll("[data-fav]").forEach(paintHeart);
+  document.querySelectorAll(".fav").forEach(paintHeart);
   if (tab === "favorites" && !sheet.open) showList();
 }
 
@@ -134,18 +168,11 @@ function notify(text) {
 }
 
 function card(item, daily = false) {
-  const info = el("span", { className: "info" }, el("span", { className: "name", textContent: item.name }));
-  if ("price" in item) info.append(el("span", { className: "price", textContent: vp(item.price) }));
-  const tier = item.tier?.name || "";
-  // В строке дня места мало: «Премиальное» вместо «Премиальное издание»
-  const sub = el("span", { className: "sub" }, el("b", { textContent: daily ? tier.replace(/[\s-]издание$/, "") : tier }));
-  if (item.discount) {
-    sub.replaceChildren(`Скидка ${item.discount}%, было `, el("s", { textContent: num(item.base_price) }));
-  } else if (!daily && item.variants?.length > 1) {
-    const n = item.variants.length;
-    sub.append(`, ${n}\u00a0${plural(n, "расцветка", "расцветки", "расцветок")}`);
-  }
-  info.append(sub);
+  const [weapon, name] = nameParts(item);
+  const info = el("span", { className: "info" },
+    el("span", { className: "kind" }, el("span", { textContent: weapon }), el("span", { className: "visually-hidden", textContent: `, ${item.tier?.name || ""}` })),
+    el("span", { className: "name", textContent: name }));
+  if ("price" in item) info.append(price(item));
   const open = el("button", { className: "open", type: "button" }, stage(skinImage(item.id), "", !daily), info);
   open.addEventListener("click", () => showSkin(item));
   const li = el("li", { className: "card" }, open, heart(item.id));
@@ -155,22 +182,49 @@ function card(item, daily = false) {
 
 function showSkin(item) {
   const names = item.variants?.length ? item.variants : ["Базовый"];
-  const close = el("button", { className: "link", type: "button", textContent: "Закрыть" });
+  const [weapon, name] = nameParts(item);
+  const close = el("button", { className: "round", type: "button" }, icon("close"));
+  close.setAttribute("aria-label", "Закрыть");
   close.addEventListener("click", () => sheet.close());
+
+  const picture = el("div", {}, stage(skinImage(item.id), item.name, false));
+  const caption = el("p", { className: "variant", textContent: names[0] });
+  const pick = (n) => {
+    picture.replaceChildren(stage(skinImage(item.id, n), `${item.name}, ${names[n].toLowerCase()}`, false));
+    caption.textContent = names[n];
+    thumbs.forEach((b, i) => b.setAttribute("aria-pressed", i === n));
+    tg?.HapticFeedback?.selectionChanged();
+  };
+  const thumbs = names.map((label, n) => {
+    const button = el("button", { type: "button" }, el("img", { src: skinImage(item.id, n), alt: label }));
+    button.setAttribute("aria-pressed", n === 0);
+    button.addEventListener("click", () => pick(n));
+    return button;
+  });
+
   const fav = el("button", { className: "btn", type: "button" });
-  const paint = () => { fav.textContent = favorites.includes(item.id) ? "Убрать из избранного" : "Добавить в избранное"; };
+  const paint = () => {
+    const on = favorites.includes(item.id);
+    fav.setAttribute("aria-pressed", on);
+    fav.replaceChildren(icon("heart"), on ? "В избранном" : "В избранное");
+  };
   fav.addEventListener("click", async () => { await toggleFavorite(item.id); paint(); });
   paint();
+
+  sheet.dataset.tier = item.tier?.key || "";
   sheet.replaceChildren(
-    el("div", { className: "sheet-head" }, el("div", {},
-      el("h2", { id: "sheet-title", textContent: item.name }), el("p", { textContent: item.tier?.name || "" })), close),
-    ...names.map((name, n) => el("figure", {},
-      stage(skinImage(item.id, n), `${item.name}, ${name.toLowerCase()}`, n > 1),
-      names.length > 1 && el("figcaption", { textContent: name }))),
-    el("div", { className: "sheet-foot" }, fav),
+    el("div", { className: "sheet-head" },
+      el("div", {},
+        el("p", { className: "kind", textContent: [weapon, item.tier?.name].filter(Boolean).join(", ") }),
+        el("h2", { id: "sheet-title", textContent: name })),
+      close),
+    picture,
+    ...(names.length > 1 ? [caption, el("div", { className: "variants" }, ...thumbs)] : []),
+    el("div", { className: "sheet-foot" }, "price" in item && price(item), fav),
   );
   sheet.showModal();
   sheet.scrollTop = 0;
+  tg?.BackButton?.show?.();
 }
 
 // --- экраны ---
@@ -185,6 +239,9 @@ function showLogin(reason) {
   slot("phone").hidden = !phone;
   slot("desktop").hidden = phone;
   const button = view.querySelector("[data-act=open]");
+  const hero = stage(skinImage(HERO), "", false);
+  hero.querySelector("img").addEventListener("error", () => slot("hero")?.remove());
+  slot("hero").append(hero);
   const renew = view.querySelector("[data-act=renew]"), qr = view.querySelector(".qr");
   let url = "", waiting = false, renewals = 0, checking = false;
   const stale = (on) => { renew.hidden = !on; qr.hidden = on; };  // просроченный код не показываем
@@ -323,8 +380,8 @@ function showMessage(title, text, retry) {
 function showLoading() {
   clearInterval(timer);
   view.replaceChildren(
-    el("p", { className: "visually-hidden", role: "status", textContent: "Загружаем" }),
-    el("div", { className: "first" },
+    el("div", { className: "first loading" },
+      el("header", { className: "top" }, el("div", {}, el("h1", { textContent: document.querySelector("[data-tab][aria-current]")?.textContent || "" }), el("p", { className: "sub-line", textContent: "Загружаем…" }))),
       el("ul", { className: "cards cards-day" }, ...Array.from({ length: 4 }, () => el("li", { className: "card" })))));
 }
 
@@ -364,7 +421,7 @@ function showList() {
 
 function showStore(store) {
   const slot = show("t-store");
-  slot("wallet").textContent = store.wallet ? vp(store.wallet.vp) : "";
+  if (store.wallet) slot("wallet").append(num(store.wallet.vp) + "\u00a0", el("small", { className: "vp", textContent: "VP" }));
   slot("skins").append(...store.skins.map((item) => card(item, true)));
   slot("notice").hidden = me.active;
   if (store.night_market) {
@@ -376,9 +433,8 @@ function showStore(store) {
     slot("bundles-wrap").hidden = false;
     slot("bundles").append(...store.bundles.map((b) =>
       el("li", {}, stage(`/img/bundle/${b.id}/0.png`, ""), el("div", { className: "info" },
-        el("h3", { className: "name", textContent: b.name }),
-        el("span", { className: "price", textContent: vp(b.price) }),
-        el("p", { className: "sub", textContent: left(b.expire_at) })))));
+        el("div", {}, el("h3", { className: "name", textContent: b.name }), el("p", { textContent: left(b.expire_at) })),
+        price(b)))));
   }
   on("relogin", () => showLogin());
   on("refresh", () => loadStore(true));
@@ -387,14 +443,14 @@ function showStore(store) {
 }
 
 function startTimer(slot, expireAt) {
-  const time = slot("timer"), drain = slot("drain");
+  const time = slot("timer"), ring = slot("ring");
   // Небольшой разброс, чтобы в момент смены все приложения не пришли к серверу разом
   const reloadAt = expireAt + 3 + Math.random() * 12;
   const tick = () => {
     const now = Date.now() / 1000;
     const s = Math.max(0, Math.floor(expireAt - now));
     time.textContent = [s / 3600, (s % 3600) / 60, s % 60].map((v) => String(Math.floor(v)).padStart(2, "0")).join(":");
-    drain.style.transform = `scaleX(${Math.min(1, s / DAY)})`;
+    ring.style.setProperty("--p", Math.min(1, s / DAY));
     if (now >= reloadAt) { clearInterval(timer); loadStore(); }
   };
   tick();
@@ -488,12 +544,19 @@ const wall = getComputedStyle(document.documentElement).getPropertyValue("--wall
 if (tg?.initData) {
   tg.setHeaderColor?.(wall);
   tg.setBackgroundColor?.(wall);
+  tg.setBottomBarColor?.(wall);
+  tg.disableVerticalSwipes?.();  // прокрутка списка не должна сворачивать приложение
 }
 for (const button of document.querySelectorAll("[data-tab]")) {
   button.addEventListener("click", () => openTab(button.dataset.tab));
 }
 sheet.addEventListener("click", (event) => { if (event.target === sheet) sheet.close(); });
-sheet.addEventListener("close", () => { if (tab === "favorites") showList(); });
+sheet.addEventListener("close", () => {
+  tg?.BackButton?.hide?.();
+  if (tab === "favorites") showList();
+});
+tg?.BackButton?.onClick?.(() => sheet.close());
+addIcons(document.querySelector(".tabs"));
 tg?.ready?.();
 tg?.expand?.();
 openTab("store");

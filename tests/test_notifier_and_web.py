@@ -140,3 +140,10 @@ async def test_square_image_is_used_when_nothing_else(service, riot, tmp_path):
     images = Images(riot.client(), service._catalog, tmp_path / "x")
     assert await images._download([f"https://media.valorant-api.com/weaponskins/{BROKEN_ICON}/a.png"], tmp_path / "a.png")
     assert (tmp_path / "a.png").read_bytes() == PLACEHOLDER
+
+
+async def test_headers(web):
+    page = await web.get("/")
+    assert "frame-ancestors https://web.telegram.org" in page.headers["content-security-policy"]
+    assert page.headers["cache-control"] == "no-cache" and page.headers["x-content-type-options"] == "nosniff"
+    assert (await web.get("/api/me", headers=init_data())).headers["cache-control"] == "no-store"

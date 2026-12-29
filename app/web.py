@@ -14,6 +14,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .catalog import Catalog
 from .config import Settings, get_settings
@@ -88,6 +90,29 @@ class RateLimit:
         hits.append(now)
 
 
+class SecurityHeaders:
+    """Заголовки безопасности и кэширования для всех ответов."""
+
+    def __init__(self, app: ASGIApp):
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return await self._app(scope, receive, send)
+        cache = "no-store" if scope["path"].startswith("/api") else "no-cache"
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["Content-Security-Policy"] = CSP
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["Referrer-Policy"] = "no-referrer"
+                headers.setdefault("Cache-Control", cache)
+            await send(message)
+
+        await self._app(scope, receive, send_with_headers)
+
+
 class MobileIn(BaseModel):
     tz: str = Field(default="", max_length=64)
 
@@ -110,6 +135,7 @@ class NotifyIn(BaseModel):
 def create_app(lifespan=None) -> FastAPI:
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(GZipMiddleware, minimum_size=2000)
+    app.add_middleware(SecurityHeaders)
 
     @app.exception_handler(RiotError)
     async def _riot_error(_: Request, exc: RiotError):
@@ -119,16 +145,6 @@ def create_app(lifespan=None) -> FastAPI:
     @app.exception_handler(HTTPException)
     async def _http_error(_: Request, exc: HTTPException):
         return JSONResponse({"error": f"http_{exc.status_code}", "message": exc.detail}, exc.status_code)
-
-    @app.middleware("http")
-    async def _headers(request: Request, call_next):
-        response = await call_next(request)
-        response.headers["Content-Security-Policy"] = CSP
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        default = "no-store" if request.url.path.startswith("/api") else "no-cache"
-        response.headers.setdefault("Cache-Control", default)
-        return response
 
     @app.get("/healthz")
     async def healthz():

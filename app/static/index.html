@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Витрина</title>
-  <link rel="preload" href="/static/fonts/sofia-sans-extra-condensed-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/geologica-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <script src="/static/app.js" type="module"></script>
@@ -12,33 +12,37 @@
 <body>
   <main id="view"></main>
   <nav class="tabs" aria-label="Разделы">
-    <button data-tab="store">Магазин</button>
-    <button data-tab="catalog">Каталог</button>
-    <button data-tab="favorites">Избранное</button>
+    <button data-tab="store" data-icon="bag">Магазин</button>
+    <button data-tab="catalog" data-icon="grid">Каталог</button>
+    <button data-tab="favorites" data-icon="heart">Избранное</button>
   </nav>
   <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
 
   <template id="t-login">
     <section class="login">
       <p class="notice" data-slot="reason" hidden></p>
+      <div class="hero" data-slot="hero" data-tier="premium" aria-hidden="true"></div>
       <h1>Войдите один раз, дальше магазин открывается сам</h1>
       <div class="stack" data-slot="phone">
-        <p>Подтвердите вход в приложении Riot Mobile и вернитесь сюда.</p>
+        <p class="lead">Подтвердите вход в приложении Riot Mobile и вернитесь сюда.</p>
         <button class="btn" data-act="open" disabled>Открыть Riot Mobile</button>
       </div>
       <div class="stack" data-slot="desktop" hidden>
-        <p>Отсканируйте код в приложении Riot Mobile. Сканер там справа вверху.</p>
+        <p class="lead">Отсканируйте код в приложении Riot Mobile. Сканер там справа вверху.</p>
         <canvas class="qr" role="img" aria-label="QR-код для входа через Riot Mobile"></canvas>
         <button class="btn" data-act="renew" hidden>Обновить код</button>
       </div>
       <p class="waiting" role="status" data-slot="status"></p>
       <p class="error" role="alert" data-slot="error" hidden></p>
-      <button class="link" data-act="browser">Нет Riot Mobile? Войти в браузере</button>
+      <button class="text-btn" data-act="browser">Нет Riot Mobile? Войти в браузере</button>
       <div class="terms">
-        <h2>Что важно знать</h2>
-        <p>Пароль сюда не попадает. Сервер хранит вашу сессию Riot в зашифрованном виде. Она даёт больше, чем просмотр магазина, поэтому входите, только если доверяете владельцу бота. «Отключить аккаунт» в настройках удаляет её.</p>
-        <p>Подтверждайте вход в Riot Mobile, только если сами начали его здесь.</p>
-        <p>Riot не одобряет сторонний просмотр магазина. Гарантии, что к аккаунту не будет претензий, нет.</p>
+        <p>Сервер будет хранить вашу сессию Riot. Она даёт больше, чем просмотр магазина, поэтому входите, только если доверяете владельцу бота.</p>
+        <details>
+          <summary>Подробнее о доступе и рисках</summary>
+          <p>Пароль сюда не попадает. Сессия хранится в зашифрованном виде, «Отключить аккаунт» в настройках удаляет её.</p>
+          <p>Подтверждайте вход в Riot Mobile, только если сами начали его здесь.</p>
+          <p>Riot не одобряет сторонний просмотр магазина. Гарантии, что к аккаунту не будет претензий, нет.</p>
+        </details>
       </div>
     </section>
   </template>
@@ -68,14 +72,14 @@
           </form>
         </li>
       </ol>
-      <button class="link" data-act="back">Вернуться ко входу через Riot Mobile</button>
+      <button class="text-btn" data-act="back">Вернуться ко входу через Riot Mobile</button>
     </section>
   </template>
 
   <template id="t-region">
     <section class="login">
       <h1>Выберите регион аккаунта</h1>
-      <p>Riot не сообщил его автоматически. Для России и СНГ это обычно Европа.</p>
+      <p class="lead">Riot не сообщил его автоматически. Для России и СНГ это обычно Европа.</p>
       <p class="error" role="alert" data-slot="error" hidden></p>
       <div class="choices" data-slot="choices"></div>
     </section>
@@ -84,14 +88,15 @@
   <template id="t-store">
     <div class="first">
       <header class="top">
-        <h1>Магазин</h1>
-        <p class="wallet" data-slot="wallet"></p>
-        <p class="timer">Сменится через <time data-slot="timer"></time></p>
-        <button class="link" data-act="refresh">Обновить</button>
-        <div class="drain" aria-hidden="true"><i data-slot="drain"></i></div>
+        <div>
+          <h1>Магазин</h1>
+          <p class="sub-line"><i class="ring" data-slot="ring"></i><span>До смены</span> <time data-slot="timer"></time></p>
+        </div>
+        <p class="pill" data-slot="wallet"></p>
+        <button class="round" data-act="refresh" data-icon="refresh" aria-label="Обновить магазин"></button>
       </header>
       <div class="notice notice-row" data-slot="notice" hidden>
-        <p>Сессия Riot закончилась. Войдите, чтобы магазин обновился.</p>
+        <p>Сессия закончилась. Войдите ещё раз.</p>
         <button class="btn" data-act="relogin">Войти</button>
       </div>
       <ul class="cards cards-day" data-slot="skins"></ul>
@@ -105,22 +110,26 @@
       <ul class="bundles" data-slot="bundles"></ul>
     </section>
     <section class="settings">
-      <h2>Настройки</h2>
-      <div class="field">
-        <label for="notify">Присылать магазин каждый день</label>
-        <input type="checkbox" role="switch" id="notify">
+      <div class="head"><h2>Настройки</h2></div>
+      <div class="group">
+        <div class="field">
+          <label for="notify">Ежедневное сообщение</label>
+          <input type="checkbox" role="switch" id="notify">
+        </div>
+        <div class="field">
+          <label for="hour">Когда присылать</label>
+          <select id="hour"></select>
+        </div>
       </div>
-      <div class="field">
-        <label for="hour">Время сообщения</label>
-        <select id="hour"></select>
-      </div>
-      <div class="field">
-        <label for="region">Регион</label>
-        <select id="region"></select>
-      </div>
-      <div class="field">
-        <p data-slot="name"></p>
-        <button class="link danger" data-act="unlink">Отключить аккаунт</button>
+      <div class="group">
+        <div class="field">
+          <label for="region">Регион</label>
+          <select id="region"></select>
+        </div>
+        <div class="field">
+          <p data-slot="name"></p>
+          <button class="text-btn danger" data-act="unlink">Отключить</button>
+        </div>
       </div>
       <p class="error" role="alert" data-slot="error" hidden></p>
     </section>
@@ -129,14 +138,14 @@
 
   <template id="t-list">
     <header class="top">
-      <h1 data-slot="title"></h1>
-      <p class="wallet" data-slot="count"></p>
+      <div><h1 data-slot="title"></h1></div>
+      <p class="pill" data-slot="count"></p>
     </header>
-    <div class="search" data-slot="search" hidden>
+    <div class="search" data-slot="search" data-icon="search" hidden>
       <label class="visually-hidden" for="query">Поиск по каталогу</label>
       <input type="search" id="query" placeholder="Оружие или коллекция" autocomplete="off">
     </div>
-    <p class="empty" data-slot="empty" hidden></p>
+    <p class="empty-note" data-slot="empty" hidden></p>
     <ul class="cards cards-small" data-slot="items"></ul>
     <div class="more" data-slot="more"></div>
   </template>
@@ -144,7 +153,7 @@
   <template id="t-message">
     <section class="login">
       <h1 data-slot="title"></h1>
-      <p data-slot="text"></p>
+      <p class="lead" data-slot="text"></p>
       <button class="btn" data-act="retry">Попробовать ещё раз</button>
     </section>
   </template>

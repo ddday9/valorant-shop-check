@@ -124,4 +124,4 @@ docker compose exec app rm data/backup.db
 | `scripts/check_riot.py` | проверка на живом аккаунте |
 | `scripts/fake_riot.py` | имитация Riot для тестов и демо |
 
-Тесты: `python -m pytest`. Прежняя версия проекта, Dropcheck, осталась в истории: коммит `f5df5c1`. Образец ответа Riot в `tests/fixtures` взят из [valorant-api-docs](https://github.com/techchrism/valorant-api-docs) (MIT). Шрифт Sofia Sans, лицензия OFL.
+Тесты: `python -m pytest`. Прежняя версия проекта, Dropcheck, осталась в истории: коммит `f5df5c1`. Образец ответа Riot в `tests/fixtures` взят из [valorant-api-docs](https://github.com/techchrism/valorant-api-docs) (MIT). Шрифт Geologica, лицензия OFL.
