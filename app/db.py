@@ -47,6 +47,14 @@ class PendingLoginRow(Base):
     created_at: Mapped[float] = mapped_column(Float)
 
 
+class Favorite(Base):
+    __tablename__ = "favorites"
+
+    tg_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    skin_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    created_at: Mapped[float] = mapped_column(Float, default=lambda: datetime.now(UTC).timestamp())
+
+
 async def open_db(url: str) -> tuple[AsyncEngine, async_sessionmaker]:
     engine = create_async_engine(url)
     if url.startswith("sqlite"):

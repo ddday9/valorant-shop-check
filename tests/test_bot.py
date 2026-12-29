@@ -5,10 +5,10 @@ import pytest
 from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.base import BaseSession
-from aiogram.methods import DeleteMessage, SendMessage
+from aiogram.methods import DeleteMessage, DeleteWebhook, SendMessage
 from aiogram.types import Chat, Message, Update, User
 
-from app.bot import build_dispatcher
+from app.bot import build_dispatcher, setup_bot
 from scripts.check_riot import try_variant
 from tests.test_service import ME, link
 
@@ -62,7 +62,7 @@ async def test_store_requires_account_then_shows_items(say, service, riot):
     assert "подключите аккаунт" in reply.text
     await link(service, riot)
     (reply,) = await say("/store")
-    assert "Вандал «Полярная сова»: 1\u00a0775 VP" in reply.text
+    assert "Vandal «Жнец»: 1\u00a0775 VP" in reply.text
 
 
 async def test_login_link_in_chat_is_deleted(say, service, riot):
@@ -73,6 +73,12 @@ async def test_login_link_in_chat_is_deleted(say, service, riot):
     assert (await service.profile(ME))["linked"]
     await say("/logout")
     assert not (await service.profile(ME))["linked"]
+
+
+async def test_setup_removes_old_webhook():
+    session = RecordingSession()
+    await setup_bot(Bot("1:T", session=session), URL)
+    assert isinstance(session.sent[0], DeleteWebhook)
 
 
 async def test_groups_are_ignored(say):
@@ -87,5 +93,5 @@ async def test_check_script(riot, monkeypatch, mode, dpop):
         riot.client(), mode, dpop, None, ask=lambda _: riot.login(out[0].split("\n\n")[1]), say=out.append
     )
     text = "\n".join(out)
-    assert "Полярная сова" in text and ("Автообновление работает" in text) == (mode == "code")
+    assert "Vandal «Жнец»" in text and ("Автообновление работает" in text) == (mode == "code")
     assert not any(t in text for t in [*riot.access_tokens, *riot.refresh_tokens])

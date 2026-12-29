@@ -1,0 +1,138 @@
+@font-face{font-family:"Sofia";font-weight:1 1000;font-display:swap;src:url(fonts/sofia-sans-latin-wght-normal.woff2) format("woff2")}
+@font-face{font-family:"Sofia";font-weight:1 1000;font-display:swap;src:url(fonts/sofia-sans-cyrillic-wght-normal.woff2) format("woff2");unicode-range:U+301,U+400-45F,U+490-491,U+2116}
+@font-face{font-family:"Sofia Rack";font-weight:1 1000;font-display:swap;src:url(fonts/sofia-sans-extra-condensed-latin-wght-normal.woff2) format("woff2")}
+@font-face{font-family:"Sofia Rack";font-weight:1 1000;font-display:swap;src:url(fonts/sofia-sans-extra-condensed-cyrillic-wght-normal.woff2) format("woff2");unicode-range:U+301,U+400-45F,U+490-491,U+2116}
+
+:root{
+  color-scheme:dark;
+  --wall:#1d242b; --panel:#2a333c; --line:#46525e; --text:#f2f5f6; --muted:#aab7c1; --danger:#ff9a9f; --notice:#f5cf55; --ink:#12191d;
+  /* Подложка под скином: средний серый, на нём видны и чёрные, и белые скины */
+  --stage-light:#8d99a4; --stage-dark:#55616c;
+  --select:#5a9fe2; --deluxe:#1fb39f; --premium:#e0699e; --ultra:#fad663; --exclusive:#f5955b; --plain:#aab7c1;
+  --pad:16px; --tabs:60px;
+}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html{background:var(--wall);-webkit-text-size-adjust:100%}
+body{color:var(--text);font:400 17px/1.4 "Sofia",system-ui,sans-serif;padding-bottom:calc(var(--tabs) + env(safe-area-inset-bottom))}
+main{max-width:640px;margin:0 auto}
+ul,ol{list-style:none;padding:0}
+h1,h2,.name,.price{font-family:"Sofia Rack","Sofia",sans-serif;font-weight:750;line-height:1.02;text-wrap:balance}
+h1{font-size:40px}
+h2{font-size:30px}
+:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+button{font-family:inherit;color:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+
+.btn{font-weight:650;font-size:17px;line-height:1.2;min-height:48px;padding:12px 20px;border:0;border-radius:6px;background:var(--text);color:var(--ink);cursor:pointer}
+.btn-quiet{background:transparent;color:var(--text);box-shadow:inset 0 0 0 2px var(--line)}
+.btn:disabled{opacity:.5;cursor:default}
+.link{font-weight:600;font-size:16px;line-height:1.2;min-height:44px;padding:0;border:0;background:none;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;cursor:pointer}
+.link:disabled{opacity:.5}
+.danger,.error{color:var(--danger)}
+.error{font-weight:600}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* Шапка */
+.top{display:grid;grid-template-columns:1fr auto;align-items:baseline;padding:14px var(--pad) 0;column-gap:12px}
+.wallet{font-weight:650;font-variant-numeric:tabular-nums}
+.timer{color:var(--muted)}
+.timer time{color:var(--text);font-weight:650;font-variant-numeric:tabular-nums}
+.drain{grid-column:1/-1;height:4px;margin:2px calc(var(--pad)*-1) 0;background:var(--panel)}
+.drain i{display:block;height:100%;background:var(--text);transform-origin:left}
+
+/* Карточка: сверху сам скин во всю ширину, под ним подпись */
+[data-tier]{--tier:var(--plain)}
+[data-tier=select]{--tier:var(--select)}
+[data-tier=deluxe]{--tier:var(--deluxe)}
+[data-tier=premium]{--tier:var(--premium)}
+[data-tier=ultra]{--tier:var(--ultra)}
+[data-tier=exclusive]{--tier:var(--exclusive)}
+.cards{display:grid;gap:10px;padding:10px 0 0}
+.card{position:relative;background:var(--panel);min-width:0}
+.open{display:flex;flex-direction:column;width:100%;height:100%;padding:0;border:0;background:none;text-align:left;cursor:pointer}
+.stage{display:grid;place-items:center;width:100%;height:158px;padding:12px;background:radial-gradient(ellipse 75% 95% at 50% 45%,var(--stage-light),var(--stage-dark));border-bottom:4px solid var(--tier);color:var(--ink);font-weight:600}
+.stage img{display:block;width:100%;height:100%;min-height:0;object-fit:contain;filter:drop-shadow(0 5px 5px rgb(18 25 29/.38))}
+.info{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 14px;align-items:baseline;width:100%;padding:11px var(--pad) 13px}
+.name{font-size:28px;overflow-wrap:anywhere}
+.price{font-size:28px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.info .sub{grid-column:1/-1;padding-right:36px;font-size:16px;color:var(--muted)}
+.sub b{font-weight:600;color:var(--tier)}
+.fav{position:absolute;bottom:0;right:4px;display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;background:none;cursor:pointer}
+.fav svg{width:26px;height:26px;fill:none;stroke:var(--muted);stroke-width:1.8}
+.fav[aria-pressed=true] svg{fill:#e5384f;stroke:#e5384f}
+.loading .card{height:242px}
+
+.cards-small{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.cards-small .stage{height:112px;padding:10px}
+.cards-small .info{display:flex;flex-direction:column;flex:1;gap:3px;padding:9px 12px 12px}
+.cards-small .name{font-size:22px;padding-right:30px}
+.cards-small .price{font-size:24px;margin-top:auto;padding-top:4px}
+.cards-small .sub{font-size:15px;padding-right:0}
+.cards-small .fav{top:108px;bottom:auto;right:0;width:44px;height:44px}
+.cards-small .fav svg{width:23px;height:23px}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:30px var(--pad) 2px}
+.head p{color:var(--muted)}
+s{color:var(--muted)}
+
+/* Наборы */
+.bundles{padding-top:10px}
+.bundles .stage{height:auto;min-height:120px;padding:0;border:0}
+.bundles .stage img{aspect-ratio:1648/804;object-fit:cover;filter:none}
+.bundles li{padding-bottom:14px}
+
+/* Каталог и избранное */
+.search{padding:10px var(--pad) 0}
+input[type=search]{width:100%;min-height:48px;padding:0 14px;border:2px solid var(--line);border-radius:6px;background:transparent;color:var(--text);font:400 17px "Sofia",sans-serif}
+input[type=search]::placeholder{color:var(--muted)}
+.empty{padding:24px var(--pad);color:var(--muted)}
+.more{height:1px}
+
+/* Скин крупно */
+dialog{width:100%;max-width:640px;max-height:92dvh;margin:auto auto 0;padding:0;border:0;border-radius:12px 12px 0 0;background:var(--wall);color:var(--text);overflow:auto}
+dialog::backdrop{background:rgb(10 14 17/.72)}
+.sheet-head{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px var(--pad);background:var(--wall)}
+.sheet-head h2{font-size:30px}
+dialog .stage{height:auto;min-height:150px;max-height:300px;padding:22px 14px;border-bottom:0}
+dialog .stage img{max-height:256px}
+dialog figure{margin:0 0 10px;background:var(--panel)}
+dialog figcaption{padding:8px var(--pad) 10px;font-weight:600}
+.sheet-foot{padding:6px var(--pad) calc(18px + env(safe-area-inset-bottom))}
+.sheet-foot .btn{width:100%}
+
+/* Настройки */
+.settings{padding:32px var(--pad) 8px}
+.settings h2{margin-bottom:8px}
+.field{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:56px;border-top:1px solid var(--line)}
+.field p{overflow-wrap:anywhere}
+.field .link{flex:none}
+select{font:600 17px "Sofia",sans-serif;min-height:44px;padding:0 10px;border:0;border-radius:6px;background:var(--panel);color:var(--text)}
+input[type=checkbox]{appearance:none;flex:none;width:56px;height:32px;border-radius:16px;background:var(--line);position:relative;cursor:pointer;transition:background .15s}
+input[type=checkbox]::after{content:"";position:absolute;inset:4px auto 4px 4px;width:24px;border-radius:50%;background:var(--wall);transition:transform .15s}
+input[type=checkbox]:checked{background:var(--text)}
+input[type=checkbox]:checked::after{transform:translateX(24px)}
+footer{padding:20px var(--pad) 28px;font-size:15px;color:var(--muted)}
+
+/* Вход и сообщения */
+.login{padding:24px var(--pad) 32px;display:grid;gap:20px;justify-items:start}
+.steps{counter-reset:s;display:grid;gap:24px;width:100%}
+.steps li{counter-increment:s;display:grid;gap:12px;justify-items:start;padding-left:40px;position:relative}
+.steps li::before{content:counter(s);position:absolute;left:0;top:-4px;font:750 34px/1 "Sofia Rack",sans-serif}
+.sample{padding:8px 12px;border-radius:6px;background:var(--panel);overflow-wrap:anywhere}
+form{display:grid;gap:12px;width:100%}
+textarea{width:100%;font:400 16px/1.35 "Sofia",sans-serif;padding:12px;border:2px solid var(--line);border-radius:6px;background:transparent;color:var(--text);resize:none}
+textarea::placeholder{color:var(--muted)}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.terms{display:grid;gap:10px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted)}
+.terms h2{font-size:24px;color:var(--text)}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.notice{padding:14px var(--pad);background:var(--notice);color:var(--ink);font-weight:600}
+.login .notice{border-radius:6px;width:100%}
+.notice-row{display:flex;gap:16px;align-items:center;justify-content:space-between}
+.notice-row .btn{background:var(--ink);color:var(--text);flex:none}
+
+/* Разделы */
+.tabs{position:fixed;inset:auto 0 0;display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom);background:var(--panel);border-top:1px solid var(--line)}
+.tabs button{flex:1;max-width:213px;height:var(--tabs);border:0;background:none;font-weight:600;font-size:16px;color:var(--muted);cursor:pointer}
+.tabs [aria-current=page]{color:var(--text);box-shadow:inset 0 3px var(--text)}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}

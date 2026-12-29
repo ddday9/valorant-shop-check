@@ -1,11 +1,15 @@
-.venv/
 .env
 .env.*
 !.env.example
-__pycache__/
 data/
+venv/
+.venv/
+__pycache__/
+*.pyc
 .pytest_cache/
 .ruff_cache/
 *.db*
-
+# Личные выгрузки магазина
 storefront*.json
+# Обезличенный образец из открытой документации, нужен тестам
+!tests/fixtures/storefront_real.json

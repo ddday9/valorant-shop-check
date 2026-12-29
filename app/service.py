@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from .catalog import Catalog
 from .crypto import SecretBox, SecretBoxError
-from .db import PendingLoginRow, User
+from .db import Favorite, PendingLoginRow, User
 from .riot.auth import PendingLogin, RiotAuth, RiotSession, parse_redirect
 from .riot.client import SHARDS, RiotClient
 from .riot.errors import LoginFailed, RegionUnknown, RiotError, SessionExpired
@@ -26,6 +26,12 @@ class NotLinked(RiotError):
     code = "not_linked"
     message = "Сначала подключите аккаунт Riot."
     status = 409
+
+
+class UnknownSkin(RiotError):
+    code = "unknown_skin"
+    message = "Такого скина нет в каталоге."
+    status = 404
 
 
 class StoreService:
@@ -119,9 +125,10 @@ class StoreService:
         return await self.profile(tg_id)
 
     async def unlink(self, tg_id: int) -> None:
-        """Удаляет о пользователе всё, включая настройки."""
+        """Удаляет о пользователе всё, включая настройки и избранное."""
         async with self._lock(tg_id), self._db.begin() as db:
             await db.execute(delete(PendingLoginRow).where(PendingLoginRow.tg_id == tg_id))
+            await db.execute(delete(Favorite).where(Favorite.tg_id == tg_id))
             await db.execute(delete(User).where(User.tg_id == tg_id))
 
     async def _take_pending(self, tg_id: int, state: str) -> PendingLogin:
@@ -147,11 +154,11 @@ class StoreService:
             cooled = now - (user.store_fetched_at or 0) >= self._cooldown_s
             if expired or (force and cooled):
                 await self._fetch(user)
-        return {
-            **await self._catalog.describe(user.store),
-            "wallet": user.wallet,
-            "fetched_at": user.store_fetched_at,
-        }
+        store = await self._catalog.describe(user.store)
+        favorites = set(await self.favorites(tg_id))
+        for item in store["skins"] + (store["night_market"] or {}).get("items", []):
+            item["favorite"] = item["id"] in favorites
+        return {**store, "wallet": user.wallet, "fetched_at": user.store_fetched_at}
 
     async def _fetch(self, user: User) -> None:
         if not user.session_enc:
@@ -196,6 +203,24 @@ class StoreService:
         # Сохраняем сразу: старый refresh-токен уже не действует.
         await self._save(user, session_enc=self._box.seal(fresh.to_dict()))
         return fresh
+
+    # --- избранное ---------------------------------------------------------
+
+    async def favorites(self, tg_id: int) -> list[str]:
+        async with self._db() as db:
+            query = select(Favorite.skin_id).where(Favorite.tg_id == tg_id).order_by(Favorite.created_at.desc())
+            return list(await db.scalars(query))
+
+    async def set_favorite(self, tg_id: int, skin_id: str, on: bool) -> list[str]:
+        if on and not await self._catalog.has_skin(skin_id):
+            raise UnknownSkin()
+        async with self._db.begin() as db:
+            row = await db.get(Favorite, (tg_id, skin_id))
+            if on and not row:
+                db.add(Favorite(tg_id=tg_id, skin_id=skin_id))
+            elif row and not on:
+                await db.delete(row)
+        return await self.favorites(tg_id)
 
     # --- уведомления -------------------------------------------------------
 

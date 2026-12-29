@@ -5,9 +5,14 @@ const REGIONS = {
   kr: "Корея", latam: "Латинская Америка", br: "Бразилия",
 };
 const DAY = 86400;
+const PAGE = 24;
+const sheet = document.getElementById("sheet");
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
 let me = null;
 let timer = 0;
+let tab = "store";
+let catalog = null;
+let favorites = [];
 
 // --- сервер ---
 
@@ -76,25 +81,92 @@ function left(expireAt) {
     : `ещё ${n} ${plural(n, "час", "часа", "часов")}`;
 }
 
-function picture(src) {
-  if (!src) return null;
-  const img = el("img", { src, alt: "", loading: "lazy", decoding: "async" });
-  img.addEventListener("error", () => img.remove());
-  return img;
+// Скин на подложке. Если изображения нет, честно пишем об этом: пустое место непонятно.
+function stage(src, name, lazy = true) {
+  const box = el("span", { className: "stage" });
+  const img = el("img", { alt: name, decoding: "async", loading: lazy ? "lazy" : "eager" });
+  img.addEventListener("error", () => { box.textContent = "Изображение не загрузилось"; });
+  img.src = src;
+  box.append(img);
+  return box;
 }
 
-function skin(item) {
-  const li = el("li", {}, el("h3", { className: "name", textContent: item.name }), picture(item.icon));
-  li.dataset.tier = item.tier?.key || "";
-  const cost = el("p", { className: "cost" }, el("span", { className: "price", textContent: vp(item.price) }));
-  const tier = el("span", { className: "tier", textContent: item.tier?.name || "" });
-  if (item.discount) {
-    tier.textContent = `−${item.discount}% `;
-    tier.append(el("s", { textContent: num(item.base_price) }));
+const skinImage = (id, variant = 0) => `/img/skin/${id}/${variant}.png`;
+
+const HEART = "M12 20.5 3.9 12.6a5.2 5.2 0 0 1 7.4-7.4l.7.7.7-.7a5.2 5.2 0 0 1 7.4 7.4z";
+
+function heart(id) {
+  const button = el("button", { className: "fav", type: "button" });
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", HEART);
+  svg.append(path);
+  button.append(svg);
+  button.dataset.fav = id;
+  button.addEventListener("click", () => toggleFavorite(id));
+  paintHeart(button);
+  return button;
+}
+
+function paintHeart(button) {
+  const on = favorites.includes(button.dataset.fav);
+  button.setAttribute("aria-pressed", on);
+  button.setAttribute("aria-label", on ? "Убрать из избранного" : "Добавить в избранное");
+}
+
+async function toggleFavorite(id) {
+  const on = favorites.includes(id);
+  try {
+    favorites = await api(on ? "DELETE" : "PUT", "/favorites/" + id);
+    tg?.HapticFeedback?.selectionChanged();
+  } catch (e) {
+    return notify(e.message);
   }
-  cost.append(tier);
-  li.append(cost);
+  document.querySelectorAll("[data-fav]").forEach(paintHeart);
+  if (tab === "favorites" && !sheet.open) showList();
+}
+
+function notify(text) {
+  if (tg?.showAlert && tg.initData) tg.showAlert(text); else window.alert(text);
+}
+
+function card(item) {
+  const info = el("span", { className: "info" }, el("span", { className: "name", textContent: item.name }));
+  if ("price" in item) info.append(el("span", { className: "price", textContent: vp(item.price) }));
+  const sub = el("span", { className: "sub" }, el("b", { textContent: item.tier?.name || "" }));
+  if (item.discount) {
+    sub.replaceChildren(`Скидка ${item.discount}%, было `, el("s", { textContent: num(item.base_price) }));
+  } else if (item.variants?.length > 1) {
+    const n = item.variants.length;
+    sub.append(`, ${n}\u00a0${plural(n, "расцветка", "расцветки", "расцветок")}`);
+  }
+  info.append(sub);
+  const open = el("button", { className: "open", type: "button" }, stage(skinImage(item.id), ""), info);
+  open.addEventListener("click", () => showSkin(item));
+  const li = el("li", { className: "card" }, open, heart(item.id));
+  li.dataset.tier = item.tier?.key || "";
   return li;
+}
+
+function showSkin(item) {
+  const names = item.variants?.length ? item.variants : ["Базовый"];
+  const close = el("button", { className: "link", type: "button", textContent: "Закрыть" });
+  close.addEventListener("click", () => sheet.close());
+  const fav = el("button", { className: "btn", type: "button" });
+  const paint = () => { fav.textContent = favorites.includes(item.id) ? "Убрать из избранного" : "Добавить в избранное"; };
+  fav.addEventListener("click", async () => { await toggleFavorite(item.id); paint(); });
+  paint();
+  sheet.replaceChildren(
+    el("div", { className: "sheet-head" }, el("h2", { id: "sheet-title", textContent: item.name }), close),
+    ...names.map((name, n) => el("figure", {},
+      stage(skinImage(item.id, n), `${item.name}, ${name.toLowerCase()}`, n > 1),
+      names.length > 1 && el("figcaption", { textContent: name }))),
+    el("div", { className: "sheet-foot" }, fav),
+  );
+  sheet.showModal();
+  sheet.scrollTop = 0;
 }
 
 // --- экраны ---
@@ -159,27 +231,62 @@ function showMessage(title, text, retry) {
 
 function showLoading() {
   clearInterval(timer);
-  const rack = el("ul", { className: "rack loading" }, ...Array.from({ length: 4 }, () => el("li")));
-  view.replaceChildren(rack);
+  view.replaceChildren(
+    el("p", { className: "visually-hidden", role: "status", textContent: "Загружаем" }),
+    el("ul", { className: "cards loading" }, ...Array.from({ length: 4 }, () => el("li", { className: "card" }))));
+}
+
+// Каталог и избранное: один экран, разный набор скинов
+function showList() {
+  const slot = show("t-list");
+  const saved = tab === "favorites";
+  slot("title").textContent = saved ? "Избранное" : "Каталог";
+  slot("search").hidden = saved;
+  const query = view.querySelector("#query");
+  const byId = new Map(catalog.map((s) => [s.id, s]));
+  let found = [], shown = 0;
+
+  const more = () => {
+    slot("items").append(...found.slice(shown, shown + PAGE).map(card));
+    shown = Math.min(shown + PAGE, found.length);
+  };
+  const search = () => {
+    const words = query.value.toLowerCase().replace(/[«»"']/g, "").split(/\s+/).filter(Boolean);
+    found = saved
+      ? favorites.map((id) => byId.get(id)).filter(Boolean)
+      : catalog.filter((s) => words.every((w) => s.name.toLowerCase().includes(w)));
+    shown = 0;
+    slot("items").replaceChildren();
+    slot("count").textContent = num(found.length);
+    slot("empty").hidden = found.length > 0;
+    slot("empty").textContent = saved
+      ? "Нажмите на сердечко у скина. Когда он появится в магазине, бот отметит это в ежедневном сообщении."
+      : "Ничего не нашлось. Попробуйте название оружия, например Vandal, или коллекции.";
+    more();
+  };
+  query.addEventListener("input", search);
+  search();
+  new IntersectionObserver((e) => e[0].isIntersecting && shown < found.length && more(), { rootMargin: "600px" })
+    .observe(slot("more"));
 }
 
 function showStore(store) {
   const slot = show("t-store");
   slot("wallet").textContent = store.wallet ? vp(store.wallet.vp) : "";
-  slot("skins").append(...store.skins.map(skin));
+  slot("skins").append(...store.skins.map(card));
   slot("notice").hidden = me.active;
   if (store.night_market) {
     slot("night").hidden = false;
     slot("night-left").textContent = left(store.night_market.expire_at);
-    slot("night-items").append(...store.night_market.items.map(skin));
+    slot("night-items").append(...store.night_market.items.map(card));
   }
   if (store.bundles.length) {
     slot("bundles-wrap").hidden = false;
     slot("bundles").append(...store.bundles.map((b) =>
-      el("li", {}, picture(b.image), el("div", { className: "cap" },
+      el("li", {}, stage(`/img/bundle/${b.id}/0.png`, ""), el("div", { className: "info" },
         el("h3", { className: "name", textContent: b.name }),
         el("span", { className: "price", textContent: vp(b.price) }),
-        el("small", { textContent: left(b.expire_at) })))));
+        el("p", { className: "sub", textContent: left(b.expire_at) })))));
   }
   on("relogin", () => showLogin());
   on("refresh", () => loadStore(true));
@@ -229,8 +336,8 @@ function bindSettings(slot) {
     catch (e) { fail(slot, e); sync(); }
   });
   on("unlink", async () => {
-    if (!(await confirmBox("Отключить аккаунт? Ключ доступа и настройки будут удалены."))) return;
-    try { me = await api("DELETE", "/account"); showLogin(); } catch (e) { fail(slot, e); }
+    if (!(await confirmBox("Отключить аккаунт? Ключ доступа, настройки и избранное будут удалены."))) return;
+    try { me = await api("DELETE", "/account"); favorites = []; showLogin(); } catch (e) { fail(slot, e); }
   });
 }
 
@@ -251,35 +358,50 @@ async function openStore() {
 async function loadStore(force = false) {
   if (!force) showLoading();
   try {
-    showStore(await api("GET", "/store" + (force ? "?force=true" : "")));
+    const store = await api("GET", "/store" + (force ? "?force=true" : ""));
+    if (tab === "store") showStore(store);
   } catch (e) {
+    if (tab !== "store") return;
     if (e.code === "session_expired") return showLogin(e.message);
     if (e.code === "region_unknown" || e.code === "shop_not_found") return showRegion();
     showMessage("Магазин не загрузился", e.message, () => loadStore());
   }
 }
 
-async function start() {
+async function openTab(name) {
+  tab = name;
+  for (const b of document.querySelectorAll("[data-tab]")) {
+    if (b.dataset.tab === name) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  }
+  window.scrollTo(0, 0);
   showLoading();
   try {
-    me = await api("GET", "/me");
-    await openStore();
+    if (name === "store") {
+      [me, favorites] = await Promise.all([api("GET", "/me"), api("GET", "/favorites")]);
+      if (tab === name) await openStore();
+      return;
+    }
+    catalog ||= await api("GET", "/catalog");
+    if (!catalog.length) {
+      catalog = null;
+      throw new Error("Каталог скинов временно недоступен. Попробуйте через несколько минут.");
+    }
+    if (tab === name) showList();
   } catch (e) {
-    showMessage("Приложение не открылось", e.message, start);
+    if (tab === name) showMessage("Раздел не открылся", e.message, () => openTab(name));
   }
 }
 
-function applyTheme() {
-  document.documentElement.dataset.scheme =
-    tg?.initData ? tg.colorScheme : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  if (!tg?.initData) return;
-  const wall = getComputedStyle(document.documentElement).getPropertyValue("--wall").trim();
+const wall = getComputedStyle(document.documentElement).getPropertyValue("--wall").trim();
+if (tg?.initData) {
   tg.setHeaderColor?.(wall);
   tg.setBackgroundColor?.(wall);
 }
-
-applyTheme();
-tg?.onEvent?.("themeChanged", applyTheme);
+for (const button of document.querySelectorAll("[data-tab]")) {
+  button.addEventListener("click", () => openTab(button.dataset.tab));
+}
+sheet.addEventListener("click", (event) => { if (event.target === sheet) sheet.close(); });
+sheet.addEventListener("close", () => { if (tab === "favorites") showList(); });
 tg?.ready?.();
 tg?.expand?.();
-start();
+openTab("store");

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from app.catalog import pretty
 from app.db import User
 from app.riot.auth import parse_redirect
 from app.riot.client import parse_storefront
@@ -16,7 +17,8 @@ from app.riot.errors import (
     SessionExpired,
     ShopNotFound,
 )
-from app.service import NotLinked, next_notification
+from app.service import NotLinked, UnknownSkin, next_notification
+from scripts.fake_riot import skin_id
 
 ME = 1001
 
@@ -42,10 +44,12 @@ async def test_login_and_store(make_service, riot, dpop):
     profile = await link(service, riot)
     assert profile["name"] == "Снегирь#RU1" and profile["region"] == "eu" and profile["active"]
     store = await service.store(ME)
-    assert [s["price"] for s in store["skins"]] == [1775, 2175, 875, 1275]
-    assert store["skins"][0]["name"] == "Вандал «Полярная сова»"
-    assert store["skins"][0]["tier"]["key"] == "premium"
-    assert store["night_market"]["items"][0]["price"] == 803
+    assert [s["price"] for s in store["skins"]] == [1775, 2475, 1775, 2175]
+    assert store["skins"][0]["name"] == "Vandal «Жнец»"
+    assert store["skins"][0]["tier"] == {"key": "premium", "name": "Премиальное издание"}
+    assert store["skins"][0]["variants"] == ["Базовый", "Красный", "Черный", "Белый"]
+    assert store["skins"][1]["variants"] == ["Базовый"]
+    assert store["night_market"]["items"][0]["price"] == 2236
     assert store["bundles"][0]["price"] == 7100
     assert store["wallet"]["vp"] == 2350
 
@@ -152,9 +156,39 @@ async def test_link_belongs_to_the_user_who_started_it(service, riot):
         await service.link_finish(ME, url)
 
 
+async def test_favorites(service, riot):
+    await link(service, riot)
+    vandal, knife = skin_id(0), skin_id(4)
+    assert await service.set_favorite(ME, vandal, True) == [vandal]
+    assert await service.set_favorite(ME, vandal, True) == [vandal]
+    assert set(await service.set_favorite(ME, knife, True)) == {vandal, knife}
+    store = await service.store(ME)
+    assert [s["favorite"] for s in store["skins"]] == [True, False, False, False]
+    assert store["night_market"]["items"][0]["favorite"] is True
+    assert await service.set_favorite(ME, vandal, False) == [knife]
+    assert await service.favorites(2002) == []
+    with pytest.raises(UnknownSkin):
+        await service.set_favorite(ME, "00000000-0000-0000-0000-000000000000", True)
+
+
+@pytest.mark.parametrize(
+    ("raw", "nice"),
+    [
+        ('Vandal "Жнец"', "Vandal «Жнец»"),
+        ("Ares ''Небесная свинка''", "Ares «Небесная свинка»"),
+        ('Vandal "K/TAC"', "Vandal «K/TAC»"),
+        ("Yoru's Stylish Comb", "Yoru's Stylish Comb"),
+    ],
+)
+def test_names(raw, nice):
+    assert pretty(raw) == nice
+
+
 async def test_unlink_removes_everything(service, riot):
     await link(service, riot)
+    await service.set_favorite(ME, skin_id(0), True)
     await service.unlink(ME)
+    assert await service.favorites(ME) == []
     assert await service.profile(ME) == {"linked": False}
     with pytest.raises(NotLinked):
         await service.store(ME)

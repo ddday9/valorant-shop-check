@@ -1,8 +1,15 @@
-FROM python:3.12-slim
-WORKDIR /app
+FROM python:3.13-slim
+WORKDIR /srv
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 COPY requirements.txt .
-RUN --mount=type=secret,id=ca,target=/etc/ssl/certs/ca-certificates.crt pip install --no-cache-dir -r requirements.txt && mkdir data && chown 10001:10001 data
-COPY --chown=10001:10001 *.py ./
-COPY --chown=10001:10001 static ./static
-USER 10001:10001
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app app
+COPY scripts scripts
+RUN useradd --system --uid 10001 vitrina && mkdir data && chown vitrina data
+USER vitrina
+VOLUME /srv/data
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+  CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"
+# Один процесс: бот, рассылка и блокировки refresh-токенов рассчитаны на это
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

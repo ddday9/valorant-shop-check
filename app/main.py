@@ -15,6 +15,7 @@ from .catalog import Catalog
 from .config import Settings, get_settings
 from .crypto import SecretBox
 from .db import open_db
+from .images import Images
 from .riot.auth import RiotAuth
 from .riot.client import RiotClient
 from .scheduler import Notifier
@@ -34,8 +35,7 @@ def build_http() -> httpx.AsyncClient:
     )
 
 
-def build_service(settings: Settings, http: httpx.AsyncClient, sessions) -> StoreService:
-    catalog = Catalog(http, settings.data_dir / "catalog.json", settings.catalog_language)
+def build_service(settings: Settings, http: httpx.AsyncClient, sessions, catalog: Catalog) -> StoreService:
     return StoreService(
         db=sessions,
         box=SecretBox(settings.data_key.get_secret_value()),
@@ -52,7 +52,9 @@ async def lifespan(app: FastAPI):
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     engine, sessions = await open_db(settings.database_url)
     http = build_http()
-    service = app.state.service = build_service(settings, http, sessions)
+    catalog = app.state.catalog = Catalog(http, settings.data_dir / "catalog.json", settings.catalog_language)
+    app.state.images = Images(http, catalog, settings.data_dir / "images")
+    service = app.state.service = build_service(settings, http, sessions, catalog)
     bot = Bot(settings.bot_token.get_secret_value(), default=DefaultBotProperties(parse_mode="HTML"))
     dispatcher = build_dispatcher(service, settings.public_url)
     await setup_bot(bot, settings.public_url)

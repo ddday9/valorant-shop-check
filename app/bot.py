@@ -47,6 +47,8 @@ def app_button(url: str, text: str = "Открыть магазин") -> InlineK
 def format_store(store: dict, now: float | None = None) -> str:
     left = max(0, int(store["skins_expire_at"] - (now or time.time())))
     lines = ["<b>Магазин на сегодня</b>", ""]
+    if any(i.get("favorite") for i in store["skins"]):
+        lines[0] = "<b>В магазине скин из избранного</b>"
     lines += [_line(item) for item in store["skins"]]
     if night := store.get("night_market"):
         lines += ["", "<b>Ночной рынок</b>", ""]
@@ -58,7 +60,7 @@ def format_store(store: dict, now: float | None = None) -> str:
 
 
 def _line(item: dict) -> str:
-    mark = TIER_MARKS.get((item.get("tier") or {}).get("key"), "⚪️")
+    mark = "❤️" if item.get("favorite") else TIER_MARKS.get((item.get("tier") or {}).get("key"), "⚪️")
     price = f"{_num(item['price'])} VP" if item.get("price") else "цена неизвестна"
     return f"{mark} {escape(item['name'])}: {price}"
 
@@ -121,6 +123,8 @@ def build_dispatcher(service: StoreService, app_url: str) -> Dispatcher:
 
 
 async def setup_bot(bot: Bot, app_url: str) -> None:
+    # Пока у бота есть вебхук (например, от прежней версии), Telegram не отдаёт ему сообщения иначе
+    await bot.delete_webhook()
     await bot.set_my_commands(
         [
             BotCommand(command="store", description="Магазин на сегодня"),

@@ -5,14 +5,19 @@ import time
 from collections import defaultdict, deque
 from pathlib import Path
 from typing import Annotated, Literal
+from uuid import UUID
 
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Path as PathParam
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .catalog import Catalog
 from .config import Settings, get_settings
+from .images import Images
 from .riot.errors import RiotError
 from .service import StoreService
 
@@ -21,7 +26,7 @@ STATIC = Path(__file__).parent / "static"
 
 CSP = (
     "default-src 'none'; script-src 'self' https://telegram.org; style-src 'self'; font-src 'self'; "
-    "img-src 'self' data: https://media.valorant-api.com; connect-src 'self'; base-uri 'none'; "
+    "img-src 'self'; connect-src 'self'; base-uri 'none'; "
     "form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org"
 )
 
@@ -46,6 +51,14 @@ def current_user(
 
 def get_service(request: Request) -> StoreService:
     return request.app.state.service
+
+
+def get_catalog(request: Request) -> Catalog:
+    return request.app.state.catalog
+
+
+def get_images(request: Request) -> Images:
+    return request.app.state.images
 
 
 UserId = Annotated[int, Depends(current_user)]
@@ -87,6 +100,7 @@ class NotifyIn(BaseModel):
 
 def create_app(lifespan=None) -> FastAPI:
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(GZipMiddleware, minimum_size=2000)
 
     @app.exception_handler(RiotError)
     async def _riot_error(_: Request, exc: RiotError):
@@ -103,7 +117,8 @@ def create_app(lifespan=None) -> FastAPI:
         response.headers["Content-Security-Policy"] = CSP
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api") else "no-cache"
+        default = "no-store" if request.url.path.startswith("/api") else "no-cache"
+        response.headers.setdefault("Cache-Control", default)
         return response
 
     @app.get("/healthz")
@@ -129,6 +144,35 @@ def create_app(lifespan=None) -> FastAPI:
     @app.get("/api/store")
     async def store(user_id: UserId, service: Service, force: bool = False):
         return await service.store(user_id, force=force)
+
+    @app.get("/api/catalog", dependencies=[Depends(current_user)])
+    async def catalog(catalog: Annotated[Catalog, Depends(get_catalog)]):
+        return await catalog.listing()
+
+    @app.get("/api/favorites")
+    async def favorites(user_id: UserId, service: Service):
+        return await service.favorites(user_id)
+
+    @app.put("/api/favorites/{skin}")
+    async def add_favorite(skin: UUID, user_id: UserId, service: Service):
+        return await service.set_favorite(user_id, str(skin), True)
+
+    @app.delete("/api/favorites/{skin}")
+    async def remove_favorite(skin: UUID, user_id: UserId, service: Service):
+        return await service.set_favorite(user_id, str(skin), False)
+
+    # Без подписи Telegram: тег <img> не умеет её передавать, а изображения не секретны
+    @app.get("/img/{kind}/{item}/{variant}.png")
+    async def image(
+        kind: Literal["skin", "bundle"],
+        item: UUID,
+        variant: Annotated[int, PathParam(ge=0, le=20)],
+        images: Annotated[Images, Depends(get_images)],
+    ):
+        file = await images.get(kind, str(item), variant)
+        if not file:
+            raise HTTPException(404, "Изображение недоступно.")
+        return FileResponse(file, media_type="image/png", headers={"Cache-Control": "public, max-age=2592000"})
 
     @app.put("/api/notify")
     async def notify(body: NotifyIn, user_id: UserId, service: Service):

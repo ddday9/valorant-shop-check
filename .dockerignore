@@ -1,4 +1,6 @@
-*
-!*.py
-!requirements.txt
-!static
+.env
+data
+tests
+.git
+**/__pycache__
+venv

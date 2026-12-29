@@ -10,7 +10,13 @@
   <script src="/static/app.js" type="module"></script>
 </head>
 <body>
-  <main id="view" aria-live="polite"></main>
+  <main id="view"></main>
+  <nav class="tabs" aria-label="Разделы">
+    <button data-tab="store">Магазин</button>
+    <button data-tab="catalog">Каталог</button>
+    <button data-tab="favorites">Избранное</button>
+  </nav>
+  <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
 
   <template id="t-login">
     <section class="login">
@@ -67,10 +73,10 @@
       <p>Riot завершил сессию. Чтобы увидеть завтрашний магазин, войдите ещё раз.</p>
       <button class="btn" data-act="relogin">Войти</button>
     </div>
-    <ul class="rack" data-slot="skins"></ul>
+    <ul class="cards" data-slot="skins"></ul>
     <section data-slot="night" hidden>
       <div class="head"><h2>Ночной рынок</h2><p data-slot="night-left"></p></div>
-      <ul class="tiles" data-slot="night-items"></ul>
+      <ul class="cards cards-small" data-slot="night-items"></ul>
     </section>
     <section data-slot="bundles-wrap" hidden>
       <div class="head"><h2>Наборы</h2></div>
@@ -97,6 +103,20 @@
       <p class="error" role="alert" data-slot="error" hidden></p>
     </section>
     <footer>Неофициальный сервис, не связан с Riot Games и не одобрен ими. VALORANT и изображения предметов принадлежат Riot Games.</footer>
+  </template>
+
+  <template id="t-list">
+    <header class="top">
+      <h1 data-slot="title"></h1>
+      <p class="wallet" data-slot="count"></p>
+    </header>
+    <div class="search" data-slot="search" hidden>
+      <label class="visually-hidden" for="query">Поиск по каталогу</label>
+      <input type="search" id="query" placeholder="Оружие или коллекция" autocomplete="off">
+    </div>
+    <p class="empty" data-slot="empty" hidden></p>
+    <ul class="cards cards-small" data-slot="items"></ul>
+    <div class="more" data-slot="more"></div>
   </template>
 
   <template id="t-message">

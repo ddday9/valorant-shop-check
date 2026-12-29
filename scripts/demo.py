@@ -1,4 +1,6 @@
-"""Показывает Mini App в обычном браузере на выдуманных данных — без Telegram и Riot.
+"""Показывает Mini App в обычном браузере — без Telegram и входа в Riot.
+
+Набор магазина выдуман, скины и их изображения настоящие, поэтому нужен интернет.
 
 Запуск: python -m scripts.demo, затем открыть http://localhost:8080
 """
@@ -8,13 +10,14 @@ import sys
 import tempfile
 from pathlib import Path
 
+import httpx
 import uvicorn
 from cryptography.fernet import Fernet
-from fastapi import Response
 
 from app.catalog import Catalog
 from app.crypto import SecretBox
 from app.db import open_db
+from app.images import Images
 from app.riot.auth import RiotAuth
 from app.riot.client import RiotClient
 from app.service import StoreService
@@ -22,27 +25,10 @@ from app.web import create_app, current_user
 from scripts.fake_riot import FakeRiot
 
 USER = 1
-INK, SHADE, LIGHT = "#2a333a", "#46525b", "#c9d2d6"
-
-# Простые силуэты вместо настоящих картинок
-LONG = f'<path fill="{INK}" d="M4 44h70l10-10h150l14 8h96v10h40v6h-40v8H250l-14 10h-34l-10 40h-34l8-40h-28l-14 26h-30l8-34H84L58 92H8z"/><path fill="{SHADE}" d="M92 42h136l8 6v8H92zM256 50h84v8h-84z"/><path fill="{LIGHT}" d="M104 46h60l-6 6h-54z"/>'
-SHORT = f'<path fill="{INK}" d="M120 30h200v34H196l-12 14h-20l-20 52H98l20-66z"/><path fill="{SHADE}" d="M132 36h180v10H132z"/><path fill="{LIGHT}" d="M140 39h50v4h-50z"/>'
-
-
-def weapon(i: int) -> str:
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 140">{SHORT if i in (2, 4, 6) else LONG}</svg>'
-
-
-BUNDLE = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1648 804"><path fill="#33505c" d="M0 0h1648v804H0z"/>'
-    '<path fill="#4f7684" d="M0 804 700 0h500L500 804z"/><path fill="#e47ba7" d="M900 804 1500 0h148v180L1180 804z"/>'
-    f'<g transform="translate(330 210) scale(2.5)">{LONG}</g></svg>'
-)
 
 
 async def build(linked: bool = True, active: bool = True, region: str | None = "eu", night: bool = True):
-    riot = FakeRiot(night=night, region=region)
-    riot.image_base = "/demo"
+    riot = FakeRiot(night=night, region=region, bundles=False)
     http = riot.client()
     data = Path(tempfile.mkdtemp())
     _, sessions = await open_db(f"sqlite+aiosqlite:///{data}/demo.db")
@@ -61,13 +47,9 @@ async def build(linked: bool = True, active: bool = True, region: str | None = "
     app = create_app()
     app.state.riot = riot
     app.state.service = service
+    app.state.catalog = catalog
+    app.state.images = Images(httpx.AsyncClient(timeout=20), catalog, data / "images")
     app.dependency_overrides[current_user] = lambda: USER
-
-    @app.get("/demo/{name}.svg")
-    async def image(name: str):
-        body = BUNDLE if name == "bundle" else weapon(int(name.removeprefix("weapon")))
-        return Response(body, media_type="image/svg+xml")
-
     return app
 
 
