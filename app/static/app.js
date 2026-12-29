@@ -132,18 +132,20 @@ function notify(text) {
   if (tg?.showAlert && tg.initData) tg.showAlert(text); else window.alert(text);
 }
 
-function card(item) {
+function card(item, daily = false) {
   const info = el("span", { className: "info" }, el("span", { className: "name", textContent: item.name }));
   if ("price" in item) info.append(el("span", { className: "price", textContent: vp(item.price) }));
-  const sub = el("span", { className: "sub" }, el("b", { textContent: item.tier?.name || "" }));
+  const tier = item.tier?.name || "";
+  // В строке дня места мало: «Премиальное» вместо «Премиальное издание»
+  const sub = el("span", { className: "sub" }, el("b", { textContent: daily ? tier.replace(/[\s-]издание$/, "") : tier }));
   if (item.discount) {
     sub.replaceChildren(`Скидка ${item.discount}%, было `, el("s", { textContent: num(item.base_price) }));
-  } else if (item.variants?.length > 1) {
+  } else if (!daily && item.variants?.length > 1) {
     const n = item.variants.length;
     sub.append(`, ${n}\u00a0${plural(n, "расцветка", "расцветки", "расцветок")}`);
   }
   info.append(sub);
-  const open = el("button", { className: "open", type: "button" }, stage(skinImage(item.id), ""), info);
+  const open = el("button", { className: "open", type: "button" }, stage(skinImage(item.id), "", !daily), info);
   open.addEventListener("click", () => showSkin(item));
   const li = el("li", { className: "card" }, open, heart(item.id));
   li.dataset.tier = item.tier?.key || "";
@@ -159,7 +161,8 @@ function showSkin(item) {
   fav.addEventListener("click", async () => { await toggleFavorite(item.id); paint(); });
   paint();
   sheet.replaceChildren(
-    el("div", { className: "sheet-head" }, el("h2", { id: "sheet-title", textContent: item.name }), close),
+    el("div", { className: "sheet-head" }, el("div", {},
+      el("h2", { id: "sheet-title", textContent: item.name }), el("p", { textContent: item.tier?.name || "" })), close),
     ...names.map((name, n) => el("figure", {},
       stage(skinImage(item.id, n), `${item.name}, ${name.toLowerCase()}`, n > 1),
       names.length > 1 && el("figcaption", { textContent: name }))),
@@ -233,7 +236,8 @@ function showLoading() {
   clearInterval(timer);
   view.replaceChildren(
     el("p", { className: "visually-hidden", role: "status", textContent: "Загружаем" }),
-    el("ul", { className: "cards loading" }, ...Array.from({ length: 4 }, () => el("li", { className: "card" }))));
+    el("div", { className: "first" },
+      el("ul", { className: "cards cards-day" }, ...Array.from({ length: 4 }, () => el("li", { className: "card" })))));
 }
 
 // Каталог и избранное: один экран, разный набор скинов
@@ -247,7 +251,7 @@ function showList() {
   let found = [], shown = 0;
 
   const more = () => {
-    slot("items").append(...found.slice(shown, shown + PAGE).map(card));
+    slot("items").append(...found.slice(shown, shown + PAGE).map((item) => card(item)));
     shown = Math.min(shown + PAGE, found.length);
   };
   const search = () => {
@@ -273,12 +277,12 @@ function showList() {
 function showStore(store) {
   const slot = show("t-store");
   slot("wallet").textContent = store.wallet ? vp(store.wallet.vp) : "";
-  slot("skins").append(...store.skins.map(card));
+  slot("skins").append(...store.skins.map((item) => card(item, true)));
   slot("notice").hidden = me.active;
   if (store.night_market) {
     slot("night").hidden = false;
     slot("night-left").textContent = left(store.night_market.expire_at);
-    slot("night-items").append(...store.night_market.items.map(card));
+    slot("night-items").append(...store.night_market.items.map((item) => card(item)));
   }
   if (store.bundles.length) {
     slot("bundles-wrap").hidden = false;

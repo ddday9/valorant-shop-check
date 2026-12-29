@@ -62,18 +62,20 @@
   </template>
 
   <template id="t-store">
-    <header class="top">
-      <h1>Магазин</h1>
-      <p class="wallet" data-slot="wallet"></p>
-      <p class="timer">Сменится через <time data-slot="timer"></time></p>
-      <button class="link" data-act="refresh">Обновить</button>
-      <div class="drain" aria-hidden="true"><i data-slot="drain"></i></div>
-    </header>
-    <div class="notice notice-row" data-slot="notice" hidden>
-      <p>Riot завершил сессию. Чтобы увидеть завтрашний магазин, войдите ещё раз.</p>
-      <button class="btn" data-act="relogin">Войти</button>
+    <div class="first">
+      <header class="top">
+        <h1>Магазин</h1>
+        <p class="wallet" data-slot="wallet"></p>
+        <p class="timer">Сменится через <time data-slot="timer"></time></p>
+        <button class="link" data-act="refresh">Обновить</button>
+        <div class="drain" aria-hidden="true"><i data-slot="drain"></i></div>
+      </header>
+      <div class="notice notice-row" data-slot="notice" hidden>
+        <p>Сессия Riot закончилась. Войдите, чтобы магазин обновился.</p>
+        <button class="btn" data-act="relogin">Войти</button>
+      </div>
+      <ul class="cards cards-day" data-slot="skins"></ul>
     </div>
-    <ul class="cards" data-slot="skins"></ul>
     <section data-slot="night" hidden>
       <div class="head"><h2>Ночной рынок</h2><p data-slot="night-left"></p></div>
       <ul class="cards cards-small" data-slot="night-items"></ul>

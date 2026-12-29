@@ -60,7 +60,27 @@ button{font-family:inherit;color:inherit;touch-action:manipulation;-webkit-tap-h
 .fav{position:absolute;bottom:0;right:4px;display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;background:none;cursor:pointer}
 .fav svg{width:26px;height:26px;fill:none;stroke:var(--muted);stroke-width:1.8}
 .fav[aria-pressed=true] svg{fill:#e5384f;stroke:#e5384f}
-.loading .card{height:242px}
+
+/* Первый экран: шапка и четыре скина дня помещаются целиком, высота строк подстраивается под телефон */
+.first{display:flex;flex-direction:column;min-height:calc(var(--tg-viewport-stable-height,100dvh) - var(--tabs) - env(safe-area-inset-bottom))}
+.first .top{padding-top:8px}
+.first h1{font-size:32px}
+.first .link{min-height:36px}
+.first .notice{padding-block:8px;line-height:1.25}
+.cards-day{--col:134px;flex:1;grid-template-rows:repeat(4,minmax(72px,1fr));gap:6px;padding:6px 0;max-height:640px}
+.cards-day .card{container-type:size}
+.cards-day .open{display:grid;grid-template-columns:var(--col) minmax(0,1fr)}
+.cards-day .stage{position:relative;height:100%;padding:0;border:0;border-left:4px solid var(--tier)}
+.cards-day .stage img{position:absolute;inset:8px 10px;width:calc(100% - 20px);height:calc(100% - 16px)}
+.cards-day .info{order:-1;display:flex;flex-direction:column;gap:2px;height:100%;padding:9px 6px 9px var(--pad)}
+.cards-day .name{font-size:21px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.cards-day .sub{order:1;padding:0;font-size:15px;line-height:1.2}
+.cards-day .price{order:2;margin-top:auto;font-size:22px}
+.cards-day .fav{left:calc(var(--col) - 42px);right:auto;width:42px;height:42px}
+.cards-day .fav svg{width:22px;height:22px}
+/* На низком экране редкость остаётся цветной полосой, подпись видна по нажатию */
+@container (max-height:112px){.cards-day .sub{display:none}}
+@container (max-height:92px){.cards-day .info{padding-block:6px}.cards-day .name{font-size:19px;-webkit-line-clamp:2}.cards-day .price{font-size:20px}}
 
 .cards-small{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
 .cards-small .stage{height:112px;padding:10px}
@@ -92,6 +112,7 @@ dialog{width:100%;max-width:640px;max-height:92dvh;margin:auto auto 0;padding:0;
 dialog::backdrop{background:rgb(10 14 17/.72)}
 .sheet-head{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px var(--pad);background:var(--wall)}
 .sheet-head h2{font-size:30px}
+.sheet-head p{font-size:16px;color:var(--muted)}
 dialog .stage{height:auto;min-height:150px;max-height:300px;padding:22px 14px;border-bottom:0}
 dialog .stage img{max-height:256px}
 dialog figure{margin:0 0 10px;background:var(--panel)}
@@ -132,7 +153,7 @@ textarea::placeholder{color:var(--muted)}
 
 /* Разделы */
 .tabs{position:fixed;inset:auto 0 0;display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom);background:var(--panel);border-top:1px solid var(--line)}
-.tabs button{flex:1;max-width:213px;height:var(--tabs);border:0;background:none;font-weight:600;font-size:16px;color:var(--muted);cursor:pointer}
+.tabs button{flex:1;max-width:213px;height:calc(var(--tabs) - 1px);border:0;background:none;font-weight:600;font-size:16px;color:var(--muted);cursor:pointer}
 .tabs [aria-current=page]{color:var(--text);box-shadow:inset 0 3px var(--text)}
 
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
