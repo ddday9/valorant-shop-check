@@ -1,39 +1,8 @@
-import hashlib
-import hmac
-import json
 import time
-from urllib.parse import urlencode
 
-import pytest
-from fastapi.testclient import TestClient
-
-import main
 import telegram_api
 from import_shop import VP, convert
-
-TOKEN = "123456:test-only"
-ID = "636c1f83-44f7-6bc4-0b24-88a1beb66c2d"
-
-
-def headers(uid, age=0):
-    data = {
-        "auth_date": str(int(time.time()) - age),
-        "query_id": "xx+yy",
-        "user": json.dumps({"id": uid, "first_name": "Тест"}),
-    }
-    message = "\n".join(f"{key}={data[key]}" for key in sorted(data))
-    key = hmac.new(b"WebAppData", TOKEN.encode(), hashlib.sha256).digest()
-    data["hash"] = hmac.new(key, message.encode(), hashlib.sha256).hexdigest()
-    return {"Authorization": "tma " + urlencode(data)}
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, "DATABASE", tmp_path / "test.db")
-    monkeypatch.setattr(main, "TOKEN", TOKEN)
-    monkeypatch.setattr(main, "DOMAIN", "example.com")
-    with TestClient(main.app) as c:
-        yield c
+from tests.helpers import ID, TOKEN, headers
 
 
 def test_access(client):
@@ -124,3 +93,13 @@ def test_webhook(client):
     )
     data["message"]["chat"]["type"] = "group"
     assert client.post("/telegram", json=data, headers=h).json() == {}
+
+
+def test_v3_daily_without_legacy_id_list():
+    panel = {
+        "SingleItemStoreOffers": [{"OfferID": ID.upper(), "Cost": {VP: 2375}}],
+        "SingleItemOffersRemainingDurationInSeconds": 60,
+    }
+    assert convert({"SkinsPanelLayout": panel}, 100)["offers"] == [
+        {"id": ID, "vp": 2375}
+    ]

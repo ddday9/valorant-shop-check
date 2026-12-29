@@ -1,4 +1,4 @@
-"""Build the public, Russian-language skin index. No player data involved."""
+"""Build the RU display catalog and EN names for matching Telegram messages."""
 
 import json
 from pathlib import Path
@@ -7,6 +7,7 @@ from uuid import UUID
 import httpx
 
 INDEX = Path(__file__).parent / "static" / "skins.json"
+ENGLISH = INDEX.with_name("english.json")
 
 
 def build(skins):
@@ -25,15 +26,23 @@ def build(skins):
     return index
 
 
-if __name__ == "__main__":
+def download(language):
     response = httpx.get(
-        "https://valorant-api.com/v1/weapons/skins?language=ru-RU", timeout=30
+        "https://valorant-api.com/v1/weapons/skins",
+        params={"language": language},
+        timeout=30,
     )
     response.raise_for_status()
-    index = build(response.json()["data"])
-    if not index:
-        raise SystemExit("Empty catalog, keeping last version")
-    INDEX.write_text(
-        json.dumps(index, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
-    )
-    print(f"{len(index)} skins")
+    return build(response.json()["data"])
+
+
+if __name__ == "__main__":
+    index = download("ru-RU")
+    en = {uid: item["name"] for uid, item in download("en-US").items() if uid in index}
+    if not index or len(en) < 0.95 * len(index):
+        raise SystemExit("Incomplete catalog, keeping last version")
+    for path, data in [(INDEX, index), (ENGLISH, en)]:
+        path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+        )
+    print(f"{len(index)} skins, {len(en)} EN aliases")

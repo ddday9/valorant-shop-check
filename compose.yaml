@@ -5,6 +5,10 @@ services:
     environment:
       BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in .env}
       DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+      BOT_USERNAME: ${BOT_USERNAME:-}
+      RSO_CLIENT_ID: ${RSO_CLIENT_ID:-}
+      RSO_CLIENT_SECRET: ${RSO_CLIENT_SECRET:-}
+      RSO_STORAGE_KEY: ${RSO_STORAGE_KEY:-}
     volumes:
       - db:/app/data
     healthcheck:

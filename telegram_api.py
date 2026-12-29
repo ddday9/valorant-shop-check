@@ -8,9 +8,12 @@ from urllib.parse import parse_qsl
 
 import httpx
 
+from forwarded import STORE_URL
+from shop import SKINS
 
-def verify(raw: str, token: str) -> int:
-    """Verify Telegram Mini Apps initData and return the signed Telegram ID."""
+
+def verify(raw: str, token: str) -> tuple[int, str]:
+    """Verify Telegram Mini Apps initData and return the signed ID and Mini App start parameter."""
     pairs = parse_qsl(
         raw, strict_parsing=True, keep_blank_values=True, max_num_fields=32
     )
@@ -28,34 +31,46 @@ def verify(raw: str, token: str) -> int:
     uid = json.loads(fields["user"])["id"]
     if type(uid) is not int or not 0 < uid < 2**63:
         raise ValueError
-    return uid
+    return uid, fields.get("start_param", "")
 
 
 def webhook_secret(token: str) -> str:
     return hmac.digest(token.encode(), b"telegram-webhook-v1", "sha256").hex()
 
 
-def reply(update: dict, url: str) -> dict:
-    msg = update.get("message") or {}
-    chat = msg.get("chat", {})
-    command = (msg.get("text") or "").split("@")[0].split(" ")[0]
-    if chat.get("type") != "private" or command not in ("/start", "/shop", "/help"):
-        return {}
+def reply(uid, url, text, *, show_store=False):
+    buttons = [[{"text": "Открыть Dropcheck", "web_app": {"url": url}}]]
+    if show_store:
+        buttons.append([{"text": "Магазин в VINFO ↗", "url": STORE_URL}])
     return {
         "method": "sendMessage",
-        "chat_id": chat["id"],
-        "text": (
-            "Dropcheck · VALORANT\n\n"
-            "Открой каталог и сохрани любимые скины. Для личного магазина нужен "
-            "внешний источник предложений. Без него доступен только пример.\n\n"
-            "Не отправляй боту данные входа в Riot."
-        ),
-        "reply_markup": {
-            "inline_keyboard": [
-                [{"text": "Открыть Dropcheck", "web_app": {"url": url}}]
-            ]
-        },
+        "chat_id": uid,
+        "text": text,
+        "reply_markup": {"inline_keyboard": buttons},
     }
+
+
+def summary(daily, source):
+    label = {"riot": "Riot", "api": "Внешний источник", "vinfo": "Пересылка VINFO"}[
+        source
+    ]
+    items = [
+        f"• {SKINS[item['id']]['name']} — {item['vp']} VP" for item in daily["offers"]
+    ]
+    return f"Магазин · {label}\n\n" + "\n".join(items)
+
+
+def welcome(live):
+    return (
+        "Dropcheck · VALORANT\n\n"
+        + (
+            "Для проверки открой Mini App и выбери «Войти через Riot». Доступ зависит от разрешений Riot.\n\n"
+            if live
+            else "Прямой доступ Riot на этом сервере не настроен.\n\n"
+        )
+        + "Можно перенести предложения из VINFO Tracker. В его ежедневном магазине выбери «Отправить в Telegram» и перешли сюда оригинал с подписью. Это нужно повторять каждый день. Входом управляет VINFO.\n\n"
+        "/shop — показать сохранённые предложения. Никогда не присылай пароли, коды и ссылки входа."
+    )
 
 
 def setup():

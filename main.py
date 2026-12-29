@@ -1,25 +1,27 @@
-"""One Linux service for the Telegram webhook, Mini App and a write-only offers feed."""
+"""Telegram webhook, Mini App and a write-only offers feed."""
 
-import hashlib
 import hmac
-import json
 import os
+import re
 import secrets
 import sqlite3
 import time
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
 
+import forwarded
+import linking
+import riot
+import shop
 import telegram_api
 from catalog import INDEX
 
-SKINS = json.loads(INDEX.read_text(encoding="utf-8"))
 DATABASE = Path(os.getenv("DATABASE", "data/shop.db"))
 TOKEN = os.getenv("BOT_TOKEN", "")
 DOMAIN = os.getenv("DOMAIN", "")
@@ -35,11 +37,20 @@ def db():
         conn.close()
 
 
+def setup_links():
+    cfg = riot.Config.load(DOMAIN)
+    return linking.Links(cfg, db) if cfg else None
+
+
+links = setup_links()
+
+
 @asynccontextmanager
 async def lifespan(app):
     DATABASE.parent.mkdir(parents=True, exist_ok=True)
     with db() as conn:
-        conn.executescript("""
+        conn.executescript(
+            """
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS favorites (
             uid INTEGER NOT NULL, skin TEXT NOT NULL, PRIMARY KEY (uid, skin)
@@ -48,7 +59,12 @@ async def lifespan(app):
             uid INTEGER PRIMARY KEY, digest TEXT NOT NULL UNIQUE,
             expires INTEGER, offers TEXT
         );
-        """)
+        """
+            + shop.DDL
+            + linking.DDL
+        )
+        conn.execute("DELETE FROM pending WHERE expires<=unixepoch()")
+        conn.execute("DELETE FROM daily WHERE expires<=unixepoch()")
     yield
 
 
@@ -68,6 +84,30 @@ def health():
     return {"ok": True}
 
 
+def is_linked(conn, uid):
+    return bool(conn.execute("SELECT 1 FROM linked WHERE uid=?", (uid,)).fetchone())
+
+
+def accept_forward(uid, msg):
+    now = int(time.time())
+    captured, daily = forwarded.parse(msg, now)
+    with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if is_linked(conn, uid):
+            raise forwarded.BadForward(
+                "Подключён Riot. Сначала отключи его в настройках, чтобы не смешать аккаунты."
+            )
+        if conn.execute(
+            "SELECT 1 FROM daily WHERE uid=? AND captured>=? AND expires>?",
+            (uid, captured, now),
+        ).fetchone():
+            raise forwarded.BadForward(
+                "Уже есть этот или более свежий снимок. Посмотреть его можно через /shop."
+            )
+        shop.save(conn, uid, "vinfo", daily, captured)
+    return telegram_api.summary(daily.model_dump(mode="json"), "vinfo")
+
+
 @app.post("/telegram")
 def webhook(update: dict, x_telegram_bot_api_secret_token: str = Header("")):
     if (
@@ -79,10 +119,38 @@ def webhook(update: dict, x_telegram_bot_api_secret_token: str = Header("")):
         )
     ):
         raise HTTPException(403)
-    return telegram_api.reply(update, f"https://{DOMAIN}/")
+    msg = update.get("message") or {}
+    chat = msg.get("chat", {})
+    uid = chat.get("id")
+    if chat.get("type") != "private" or type(uid) is not int or uid <= 0:
+        return {}
+    url = f"https://{DOMAIN}/"
+    if msg.get("forward_origin"):
+        if msg.get("from", {}).get("id") != uid:
+            return {}
+        try:
+            return telegram_api.reply(uid, url, accept_forward(uid, msg))
+        except forwarded.BadForward as exc:
+            return telegram_api.reply(uid, url, str(exc), show_store=True)
+    command = (msg.get("text") or "").split("@")[0].split(" ")[0]
+    if command not in ("/start", "/shop", "/help"):
+        return {}
+    if command == "/shop":
+        with db() as conn:
+            daily, source = shop.current(conn, uid)
+            connected = is_linked(conn, uid)
+        if daily:
+            return telegram_api.reply(uid, url, telegram_api.summary(daily, source))
+        if connected and links:
+            return telegram_api.reply(
+                uid, url, "Открой Dropcheck, чтобы запросить свежие предложения у Riot."
+            )
+    return telegram_api.reply(
+        uid, url, telegram_api.welcome(bool(links)), show_store=True
+    )
 
 
-def player(authorization: str = Header("")) -> int:
+def session(authorization: str = Header("")):
     if authorization.startswith("tma "):
         try:
             return telegram_api.verify(authorization[4:], TOKEN)
@@ -91,9 +159,59 @@ def player(authorization: str = Header("")) -> int:
     raise HTTPException(401)
 
 
+def player(identity: Annotated[tuple[int, str], Depends(session)]):
+    return identity[0]
+
+
+@app.post("/api/riot/begin")
+def begin(response: Response, shard: str, uid: int = Depends(player)):
+    if not links:
+        raise HTTPException(503, "disabled")
+    if shard not in riot.SHARDS:
+        raise HTTPException(422, "region")
+    response.headers["Cache-Control"] = "no-store"
+    return {"url": links.begin(uid, shard)}
+
+
+@app.get("/riot/callback")
+def callback(state: str = "", code: str = "", error: str = ""):
+    headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    if not links:
+        raise HTTPException(404)
+    try:
+        url = links.callback(state, "" if error else code)
+    except riot.Unavailable:
+        url = None
+    if not url:
+        return PlainTextResponse(
+            "Вход отменён или ссылка устарела. Вернись в Telegram и начни заново.",
+            status_code=400,
+            headers=headers,
+        )
+    return RedirectResponse(url, status_code=303, headers=headers)
+
+
+@app.post("/api/riot/finish")
+def finish(identity: Annotated[tuple[int, str], Depends(session)]):
+    if not links:
+        raise HTTPException(503, "disabled")
+    uid, param = identity
+    if not re.fullmatch(r"rso_[A-Za-z0-9_-]{43}", param):
+        raise HTTPException(400, "expired")
+    try:
+        links.finish(uid, param[4:])
+    except riot.Unavailable as exc:
+        raise HTTPException(409, exc.reason) from None
+    return {"ok": True}
+
+
 @app.get("/api/me")
 def me(response: Response, uid: int = Depends(player)):
     response.headers["Cache-Control"] = "no-store"
+    with db() as conn:
+        linked = is_linked(conn, uid)
+        daily, source = shop.current(conn, uid)
+    error = links.refresh_if_due(uid) if links and linked and not daily else None
     with db() as conn:
         favorites = [
             row[0]
@@ -101,23 +219,28 @@ def me(response: Response, uid: int = Depends(player)):
                 "SELECT skin FROM favorites WHERE uid=? ORDER BY rowid DESC", (uid,)
             )
         ]
-        row = conn.execute(
-            "SELECT expires, offers FROM feeds WHERE uid=?", (uid,)
+        connected = bool(
+            conn.execute("SELECT 1 FROM feeds WHERE uid=?", (uid,)).fetchone()
+        )
+        link = conn.execute(
+            "SELECT problem,lease FROM linked WHERE uid=?", (uid,)
         ).fetchone()
-    shop = None
-    if row and row[0] and row[0] > time.time():
-        shop = {"expires_at": row[0], "offers": json.loads(row[1])}
+        daily, source = shop.current(conn, uid)
+    if link:
+        error = "disabled" if not links else ("loading" if link[1] else link[0])
     return {
         "favorites": favorites,
-        "connected": bool(row),
-        "shop": shop,
+        "connected": connected,
+        "shop": daily,
+        "source": source,
+        "riot": {"enabled": bool(links), "linked": bool(link), "error": error},
         "now": int(time.time()),
     }
 
 
 @app.put("/api/favorites/{skin}")
 def add(skin: UUID, uid: int = Depends(player)):
-    if str(skin) not in SKINS:
+    if str(skin) not in shop.SKINS:
         raise HTTPException(404)
     with db() as conn:
         conn.execute("INSERT OR IGNORE INTO favorites VALUES (?,?)", (uid, str(skin)))
@@ -131,17 +254,15 @@ def remove(skin: UUID, uid: int = Depends(player)):
     return {"ok": True}
 
 
-def digest(key):
-    return hashlib.sha256(key.encode()).hexdigest()
-
-
 @app.post("/api/feed")
 def rotate(response: Response, uid: int = Depends(player)):
     key = secrets.token_urlsafe(32)
     with db() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO feeds(uid, digest) VALUES (?,?)", (uid, digest(key))
+            "INSERT OR REPLACE INTO feeds(uid, digest) VALUES (?,?)",
+            (uid, linking.digest(key)),
         )
+        conn.execute("DELETE FROM daily WHERE uid=? AND source='api'", (uid,))
     response.headers["Cache-Control"] = "no-store"
     return {"key": key}
 
@@ -150,45 +271,52 @@ def rotate(response: Response, uid: int = Depends(player)):
 def disconnect(uid: int = Depends(player)):
     with db() as conn:
         conn.execute("DELETE FROM feeds WHERE uid=?", (uid,))
+        conn.execute("DELETE FROM daily WHERE uid=? AND source='api'", (uid,))
     return {"ok": True}
+
+
+def unlink(uid, *, forget_all=False):
+    with db() as conn:
+        conn.execute("DELETE FROM pending WHERE uid=?", (uid,))
+        old = conn.execute(
+            "DELETE FROM linked WHERE uid=? RETURNING grant", (uid,)
+        ).fetchone()
+        if forget_all:
+            conn.execute("DELETE FROM feeds WHERE uid=?", (uid,))
+            conn.execute("DELETE FROM favorites WHERE uid=?", (uid,))
+            conn.execute("DELETE FROM daily WHERE uid=?", (uid,))
+        else:
+            conn.execute("DELETE FROM daily WHERE uid=? AND source='riot'", (uid,))
+    if old and links:
+        links.revoke(uid, old[0])
+    return {"ok": True}
+
+
+@app.delete("/api/riot")
+def unlink_riot(uid: int = Depends(player)):
+    return unlink(uid)
 
 
 @app.delete("/api/me")
 def forget(uid: int = Depends(player)):
-    with db() as conn:
-        conn.execute("DELETE FROM feeds WHERE uid=?", (uid,))
-        conn.execute("DELETE FROM favorites WHERE uid=?", (uid,))
-    return {"ok": True}
-
-
-class Offer(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    id: UUID
-    vp: int = Field(strict=True, gt=0, le=100000)
-
-
-class Snapshot(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    expires_at: int = Field(strict=True)
-    offers: list[Offer] = Field(min_length=1, max_length=4)
+    return unlink(uid, forget_all=True)
 
 
 @app.put("/api/offers", status_code=204)
-def receive(snapshot: Snapshot, authorization: str = Header("")):
+def receive(snapshot: shop.Snapshot, authorization: str = Header("")):
     if not authorization.startswith("Bearer "):
         raise HTTPException(401)
-    now = time.time()
-    if not now < snapshot.expires_at <= now + 86400:
-        raise HTTPException(422, "Expiry must be within 24 hours")
-    ids = {str(offer.id) for offer in snapshot.offers}
-    if not ids <= SKINS.keys() or len(ids) != len(snapshot.offers):
-        raise HTTPException(422, "Unknown or duplicate skin level ID")
-    payload = json.dumps([offer.model_dump(mode="json") for offer in snapshot.offers])
     with db() as conn:
-        changed = conn.execute(
-            "UPDATE feeds SET expires=?, offers=? WHERE digest=?",
-            (snapshot.expires_at, payload, digest(authorization[7:])),
-        ).rowcount
-        if not changed:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT uid FROM feeds WHERE digest=?", (linking.digest(authorization[7:]),)
+        ).fetchone()
+        if not row:
             raise HTTPException(401)
+        if is_linked(conn, row[0]):
+            raise HTTPException(409, "Riot connected")
+        try:
+            shop.save(conn, row[0], "api", snapshot, int(time.time()))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
     return Response(status_code=204)

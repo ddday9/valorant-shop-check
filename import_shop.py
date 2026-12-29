@@ -13,10 +13,19 @@ VP = "85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741"
 
 def convert(storefront: dict, captured_at: int) -> dict:
     panel = storefront["SkinsPanelLayout"]
-    prices = {row["OfferID"]: row["Cost"][VP] for row in panel["SingleItemStoreOffers"]}
+    duration = panel["SingleItemOffersRemainingDurationInSeconds"]
+    if type(duration) is not int or not 1 <= duration <= 86400:
+        raise ValueError("Invalid daily duration")
+    prices = {}
+    for row in panel["SingleItemStoreOffers"]:
+        offer_id = row["OfferID"].lower()
+        if offer_id in prices:
+            raise ValueError("Duplicate daily offer")
+        prices[offer_id] = row["Cost"][VP]
+    order = panel.get("SingleItemOffers", list(prices))
     return {
-        "expires_at": captured_at + panel["SingleItemOffersRemainingDurationInSeconds"],
-        "offers": [{"id": uid, "vp": prices[uid]} for uid in panel["SingleItemOffers"]],
+        "expires_at": captured_at + duration,
+        "offers": [{"id": uid.lower(), "vp": prices[uid.lower()]} for uid in order],
     }
 
 
@@ -29,7 +38,7 @@ def main():
         if captured > time.time():
             raise ValueError
         data = convert(json.load(sys.stdin), captured)
-    except (ValueError, KeyError, TypeError, IndexError):
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         raise SystemExit(
             "Expected capture Unix timestamp and storefront JSON on stdin"
         ) from None
