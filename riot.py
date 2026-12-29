@@ -12,8 +12,7 @@ from uuid import UUID
 import httpx
 from cryptography.fernet import Fernet
 
-from import_shop import convert
-from shop import Snapshot
+from shop import Snapshot, convert
 
 AUTH = "https://auth.riotgames.com"
 ENTITLEMENTS = "https://entitlements.auth.riotgames.com/api/token/v1"
@@ -91,12 +90,25 @@ class Client:
                 retry = response.headers.get("retry-after", "")
                 delay = int(retry) if retry.isdecimal() and len(retry) < 8 else 300
                 raise Unavailable("limited", max(delay, 60))
-            if response.status_code == 401:
-                raise Unavailable("reauth")
-            if response.status_code == 403:
+            if response.status_code in (400, 401, 403):
+                if url == AUTH + "/token":
+                    try:
+                        failure = response.json()
+                    except ValueError:
+                        failure = {}
+                    if (
+                        isinstance(failure, dict)
+                        and failure.get("error") == "invalid_grant"
+                    ):
+                        raise Unavailable("reauth")
+                    raise Unavailable("client")
+                if response.status_code == 401:
+                    raise Unavailable("reauth")
+                if url == AUTH + "/userinfo":
+                    raise Unavailable("identity")
+                if url == ENTITLEMENTS:
+                    raise Unavailable("entitlements")
                 raise Unavailable("denied")
-            if response.status_code == 400 and url == AUTH + "/token":
-                raise Unavailable("reauth")
             if not response.is_success:
                 raise Unavailable()
             body = response.json()
@@ -155,8 +167,8 @@ class Client:
         identity = self.request("GET", AUTH + "/userinfo", headers=headers)
         try:
             subject = str(UUID(self.value(identity, "sub")))
-        except ValueError:
-            raise Unavailable("format") from None
+        except (ValueError, Unavailable):
+            raise Unavailable("identity") from None
         if expected_subject is not None and subject != expected_subject:
             raise Unavailable("reauth")
         result = self.request("POST", ENTITLEMENTS, headers=headers, json={})

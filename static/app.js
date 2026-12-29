@@ -18,12 +18,6 @@ const icon = (i) =>
   '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"><path d="' +
   icons[i] +
   '"/></svg>';
-const example = [
-  { id: "636c1f83-44f7-6bc4-0b24-88a1beb66c2d", vp: 2375 },
-  { id: "5ac106cd-45ef-a26f-2058-f382f20c64db", vp: 4350 },
-  { id: "9f6e4612-433b-aea9-1683-3db7aee90848", vp: 2175 },
-  { id: "2b555f97-46bb-5949-3531-979f5bc817f0", vp: 1775 },
-];
 const colors = [
   "#358cc0",
   "#9652db",
@@ -39,6 +33,10 @@ let skins,
   offset = 0;
 let linkProblem, retryTimer;
 const problems = {
+  client:
+    "Riot не подтвердил регистрацию приложения. Проверь настройки сервера.",
+  identity: "Riot не подтвердил идентификатор игрока.",
+  entitlements: "Вход выполнен, но Riot не выдал разрешение на игровые данные.",
   reauth: "Riot не подтвердил сессию. Войди заново.",
   denied: "Riot не предоставил этому приложению доступ к магазину.",
   expired: "Ссылка устарела или уже использована. Начни вход заново.",
@@ -48,8 +46,7 @@ const problems = {
   loading: "Получаем свежие предложения…",
   disabled: "Прямой доступ Riot на сервере не настроен.",
 };
-let demo = !init,
-  active = null,
+let active = null,
   toastTimer,
   busy = false;
 const now = () => Math.floor(Date.now() / 1000) + offset;
@@ -95,7 +92,7 @@ async function refresh() {
     clearTimeout(retryTimer);
     if (state.riot.error === "loading") {
       retryTimer = setTimeout(() => {
-        if (!document.hidden && !dialog.open && !demo) synchronize();
+        if (!document.hidden && !dialog.open) synchronize();
       }, 3000);
     }
     offset = state.now - Math.floor(Date.now() / 1000);
@@ -104,7 +101,6 @@ async function refresh() {
       state.favorites = JSON.parse(localStorage.getItem("saved") || "[]");
     } catch {}
   }
-  demo = !init;
 }
 function picture(id) {
   const item = skins[id];
@@ -154,9 +150,7 @@ function card({ id, vp }, i) {
 function clock() {
   const target = $("#clock");
   if (!target) return;
-  const seconds = demo
-    ? 86400 - (now() % 86400)
-    : state.shop.expires_at - now();
+  const seconds = state.shop.expires_at - now();
   if (seconds <= 0) {
     state.shop = null;
     dialog.close();
@@ -173,40 +167,43 @@ function clock() {
     .join(":");
 }
 function emptyShop() {
-  const { linked, enabled, error } = state.riot;
+  const { linked, enabled, error } = state.riot || {};
   const reason = linkProblem || problems[error];
-  const info = linked
-    ? "При открытии магазина Dropcheck запрашивает актуальные предложения."
-    : enabled
-      ? "Выбери регион и войди на сайте Riot. Проверим, сможет ли Dropcheck прочитать твой магазин."
-      : "Прямой доступ Riot на сервере не настроен. Можно перенести свои предложения из VINFO Tracker.";
+  let title = "Твои предложения";
+  let info =
+    "Войди на сайте Riot, чтобы проверить сегодняшние предложения для своего аккаунта.";
+  let action = button("signin", "Войти через Riot", true);
+  if (!init) {
+    title = "Открой бот в Telegram";
+    info =
+      "Отправь боту /shop или запусти Dropcheck из его меню. Для доступа к личному магазину нужен Telegram.";
+    action = button("catalog", "Посмотреть каталог", true);
+  } else if (!enabled) {
+    title = "Магазин недоступен";
+    info =
+      "На сервере не настроен вход через Riot. Получить сегодняшние предложения пока нельзя.";
+    action = button("reload", "Проверить подключение", true);
+  } else if (linked) {
+    info = reason || "Запрашиваем новые предложения…";
+    action =
+      (error === "loading" ? "" : button("reload", "Проверить ещё раз", true)) +
+      button("settings", "Управление аккаунтом");
+  } else if (reason) {
+    info = reason;
+  }
   grid.innerHTML =
     '<section class="panel"><h2>' +
-    (linked && error === "loading" ? "Получаем магазин" : "Твои предложения") +
-    "</h2>" +
-    (reason ? '<p class="issue" role="status">' + text(reason) + "</p>" : "") +
-    "<p>" +
-    info +
+    title +
+    '</h2><p role="status">' +
+    text(info) +
     "</p>" +
-    (linked
-      ? button("reload", "Проверить ещё раз", true)
-      : enabled
-        ? button("signin", "Войти через Riot", true)
-        : "") +
-    (linked
-      ? button("settings", "Управление аккаунтом")
-      : '<div class="guide"><strong>Через Telegram</strong><p>В ежедневном магазине VINFO выбери «Отправить в Telegram». Перешли сообщение с подписью в чат Dropcheck. Повторяй после обновления магазина.</p>' +
-        "<p>VINFO — сторонний бот. Он может запросить Riot Mobile.</p>" +
-        button("vinfo", "Открыть VINFO", !enabled) +
-        "</div>" +
-        button("reload", "Проверить загрузку")) +
-    button("example", "Посмотреть пример") +
+    action +
     "</section>";
 }
 function signin() {
   sheet.innerHTML =
     '<h2 id="modalTitle">Вход через Riot</h2>' +
-    "<p>Разреши проверять магазин при открытии Dropcheck. Доступ к предложениям зависит от разрешений Riot.</p>" +
+    "<p>Разреши проверять магазин по команде /shop и при открытии Dropcheck. Доступ к предложениям зависит от разрешений Riot.</p>" +
     '<label>Регион аккаунта<select id="shard"><option value="eu">Европа</option><option value="na">Америка</option><option value="ap">Азия и Океания</option><option value="kr">Корея</option></select></label>' +
     "<p>Вводи данные только на сайте Riot Games. После входа вернись по ссылке в Telegram в течение двух минут.</p>" +
     "<p>Сервер сохранит зашифрованное разрешение для последующих проверок. Его можно отключить в настройках.</p>" +
@@ -236,34 +233,24 @@ function render() {
   $("#more").hidden = true;
   let items;
   if (tab === 0) {
-    if (!demo && !state.shop) {
+    if (!state.shop) {
       emptyShop();
       return;
     }
     $("#action").innerHTML =
-      "<small>" +
-      (!demo && state.source === "vinfo"
-        ? "Снимок доступен ещё"
-        : "До обновления") +
-      '</small><span class="time">' +
+      '<small>До обновления</small><span class="time">' +
       icon(4) +
       '<span id="clock"></span></span>';
-    if (demo)
-      $("#notice").innerHTML =
-        '<div class="hint"><span class="tag">ДЕМО</span>Пример, не твой личный магазин</div>';
-    else {
-      const label = {
-        riot: "Riot · ежедневный магазин",
-        api: "Внешний источник",
-        vinfo: "VINFO · пересланное сообщение",
-      }[state.source];
-      $("#notice").innerHTML =
-        '<div class="hint">' +
-        text(label) +
-        "</div>" +
-        (linkProblem ? '<p class="issue">' + text(linkProblem) + "</p>" : "");
-    }
-    items = demo ? example : state.shop.offers;
+    const check = new Date(state.shop.captured_at * 1000).toLocaleTimeString(
+      "ru-RU",
+      { hour: "2-digit", minute: "2-digit" },
+    );
+    $("#notice").innerHTML =
+      '<div class="hint">Riot · проверено в ' +
+      text(check) +
+      "</div>" +
+      (linkProblem ? '<p class="issue">' + text(linkProblem) + "</p>" : "");
+    items = state.shop.offers;
   } else {
     const query = $("input").value.trim().toLowerCase();
     const ids =
@@ -295,13 +282,12 @@ function render() {
   if (tab === 0 && init)
     grid.insertAdjacentHTML(
       "beforeend",
-      button(demo ? "back" : "reload", demo ? "К моему магазину" : "Обновить"),
+      button("reload", "Проверить актуальность"),
     );
   clock();
 }
 function details(id) {
-  const offer =
-    tab === 0 && (demo ? example : state.shop.offers).find((o) => o.id === id);
+  const offer = tab === 0 && state.shop.offers.find((o) => o.id === id);
   active = id;
   sheet.innerHTML =
     '<div class="art" style="--c:' +
@@ -315,7 +301,6 @@ function details(id) {
     text(skins[id].name) +
     "</h2>" +
     price(offer?.vp) +
-    (offer && demo ? "<p>Пример предложения</p>" : "") +
     button(
       "save",
       state.favorites.includes(id) ? "Убрать из избранного" : "В избранное",
@@ -325,7 +310,7 @@ function details(id) {
 }
 function settings() {
   sheet.innerHTML =
-    '<h2 id="modalTitle">Источник данных</h2>' +
+    '<h2 id="modalTitle">Аккаунт</h2>' +
     "<p>Dropcheck не связан с Riot Games.</p>" +
     (init
       ? (state.riot?.linked
@@ -333,16 +318,8 @@ function settings() {
           : state.riot?.enabled
             ? button("signin", "Войти через Riot", true)
             : "<p>Вход через Riot на сервере не настроен.</p>") +
-        (state.riot?.linked
-          ? "<p>Пока подключён Riot, запись через другие источники отключена.</p>"
-          : "<p>Ключ API нужен для внешней интеграции. Для пересылки из VINFO он не требуется.</p>") +
-        (state.connected
-          ? button("disconnect", "Отозвать ключ API")
-          : state.riot?.linked
-            ? ""
-            : button("key", "Создать ключ для API")) +
         button("forget", "Удалить мои данные")
-      : "<p>В браузере открыт пример. Избранное хранится на этом устройстве. Для личного профиля открой приложение в Telegram.</p>") +
+      : "<p>Личный магазин доступен через Telegram. Избранное хранится на этом устройстве. Для личного профиля открой приложение в Telegram.</p>") +
     "<p>Каталог и изображения · Valorant-API.com</p>";
   dialog.showModal();
 }
@@ -370,7 +347,6 @@ function navigate(index) {
   limit = 30;
   $("input").value = "";
   window.scrollTo(0, 0);
-  if (tab === 0 && init) demo = false;
   render();
 }
 document.addEventListener("click", async (event) => {
@@ -392,13 +368,6 @@ document.addEventListener("click", async (event) => {
         break;
       case "catalog":
         navigate(1);
-        break;
-      case "example":
-        demo = true;
-        render();
-        break;
-      case "vinfo":
-        tg.openTelegramLink("https://t.me/vinfotracker_bot/store");
         break;
       case "signin":
         signin();
@@ -422,44 +391,19 @@ document.addEventListener("click", async (event) => {
         await synchronize();
         break;
       case "reload":
-      case "back":
         linkProblem = null;
         await synchronize();
         break;
       case "settings":
         settings();
         break;
-      case "key": {
-        const { key } = await api("feed", "POST");
-        state.connected = true;
-        sheet.innerHTML =
-          '<h2 id="modalTitle">Ключ для записи</h2><p>Сохрани ключ сейчас. Он показывается один раз. Передавай его только доверенному источнику.</p><code>' +
-          text(key) +
-          "</code>" +
-          button("copy", "Скопировать", true);
-        render();
-        break;
-      }
-      case "copy":
-        await navigator.clipboard.writeText($("code").textContent);
-        el.textContent = "Скопировано";
-        break;
-      case "disconnect":
-      case "forget": {
-        const all = el.dataset.action === "forget";
-        if (
-          !confirm(
-            all
-              ? "Удалить избранное, ключ и магазин?"
-              : "Удалить ключ и предложения, полученные по нему?",
-          )
-        )
-          break;
-        await api(all ? "me" : "feed", "DELETE");
+      case "forget":
+        if (!confirm("Удалить избранное, связь с Riot и магазин?")) break;
+        await api("me", "DELETE");
         dialog.close();
+        linkProblem = null;
         await synchronize();
         break;
-      }
     }
   } catch (e) {
     message(e.message);
@@ -483,7 +427,7 @@ $("input").oninput = () => {
   render();
 };
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && init && !busy && !dialog.open && !demo) synchronize();
+  if (!document.hidden && init && !busy && !dialog.open) synchronize();
 });
 async function start() {
   tg?.ready();

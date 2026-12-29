@@ -1,7 +1,8 @@
 import time
 
+import main
 import telegram_api
-from import_shop import VP, convert
+from shop import VP, convert
 from tests.helpers import ID, TOKEN, headers
 
 
@@ -32,53 +33,36 @@ def test_favorites(client):
     assert client.get("/api/me", headers=a).json()["favorites"] == []
 
 
-def test_link(client, monkeypatch):
-    a, b = headers(11), headers(22)
-    key = client.post("/api/feed", headers=a).json()["key"]
-    write = {"Authorization": "Bearer " + key}
-    assert client.get("/api/me", headers=write).status_code == 401
-    captured = int(time.time())
-    snapshot = convert(
-        {
-            "private": "ignore",
-            "SkinsPanelLayout": {
-                "SingleItemStoreOffers": [{"OfferID": ID, "Cost": {VP: 2375}}],
-                "SingleItemOffers": [ID],
-                "SingleItemOffersRemainingDurationInSeconds": 60,
-            },
-        },
-        captured,
-    )
-    assert snapshot == {"offers": [{"id": ID, "vp": 2375}], "expires_at": captured + 60}
-
-    def send(data):
-        return client.put("/api/offers", headers=write, json=data).status_code
-
-    assert send(snapshot) == 204
-    assert client.get("/api/me", headers=a).json()["shop"] == snapshot
-    assert client.get("/api/me", headers=b).json()["shop"] is None
-    for bad in [
-        {"expires_at": captured - 10},
-        {"expires_at": captured + 90000},
-        {"uid": 22},
-        {"offers": []},
-        {"offers": snapshot["offers"] * 2},
-        {"offers": [{"id": ID, "vp": 0}]},
-    ]:
-        assert send(snapshot | bad) == 422
-    monkeypatch.setattr(time, "time", lambda: captured + 65)
-    assert client.get("/api/me", headers=a).json()["shop"] is None
-    client.delete("/api/feed", headers=a)
-    assert send(snapshot | {"expires_at": captured + 80}) == 401
+def test_no_manual_sources(client):
+    user = headers(11)
+    assert client.post("/api/feed", headers=user).status_code == 404
+    assert client.put("/api/offers", headers=user, json={}).status_code == 404
+    assert not client.get("/api/me", headers=user).json()["shop"]
+    origin = {"type": "user", "date": int(time.time()), "sender_user": {"is_bot": True}}
+    data = {
+        "message": {
+            "chat": {"type": "private", "id": 11},
+            "from": {"id": 11},
+            "text": "/shop",
+            "forward_origin": origin,
+        }
+    }
+    auth = {"X-Telegram-Bot-Api-Secret-Token": telegram_api.webhook_secret(TOKEN)}
+    assert client.post("/telegram", json=data, headers=auth).json() == {}
+    assert not client.get("/api/me", headers=user).json()["shop"]
 
 
 def test_forget(client):
     a = headers(11)
     client.put("/api/favorites/" + ID, headers=a)
-    client.post("/api/feed", headers=a)
+    with main.db() as conn:
+        conn.execute("CREATE TABLE feeds(uid INTEGER PRIMARY KEY)")
+        conn.execute("INSERT INTO feeds VALUES (11)")
     assert client.delete("/api/me", headers=a).is_success
     state = client.get("/api/me", headers=a).json()
-    assert not state["favorites"] and not state["connected"]
+    assert not state["favorites"] and not state["riot"]["linked"]
+    with main.db() as conn:
+        assert not conn.execute("SELECT uid FROM feeds").fetchone()
 
 
 def test_webhook(client):

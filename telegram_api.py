@@ -8,7 +8,6 @@ from urllib.parse import parse_qsl
 
 import httpx
 
-from forwarded import STORE_URL
 from shop import SKINS
 
 
@@ -38,39 +37,51 @@ def webhook_secret(token: str) -> str:
     return hmac.digest(token.encode(), b"telegram-webhook-v1", "sha256").hex()
 
 
-def reply(uid, url, text, *, show_store=False):
-    buttons = [[{"text": "Открыть Dropcheck", "web_app": {"url": url}}]]
-    if show_store:
-        buttons.append([{"text": "Магазин в VINFO ↗", "url": STORE_URL}])
+ERROR_TEXT = {
+    "client": "Сервер не смог подтвердить регистрацию приложения в Riot.",
+    "identity": "Riot не подтвердил идентификатор игрока.",
+    "entitlements": "Вход выполнен, но Riot не выдал разрешение на игровые данные.",
+    "reauth": "Сессия истекла. Открой Dropcheck и снова войди через Riot.",
+    "denied": "Riot не предоставил этому приложению доступ к магазину.",
+    "limited": "Riot ограничил запросы. Попробуй позже.",
+    "unavailable": "Сервис Riot временно недоступен.",
+    "format": "Не удалось распознать предложения Riot.",
+    "loading": "Магазин обновляется. Открой Dropcheck, чтобы увидеть результат.",
+    "disabled": "Вход через Riot на этом сервере не настроен. Получить предложения пока нельзя.",
+}
+
+
+def reply(uid, url, text):
     return {
         "method": "sendMessage",
         "chat_id": uid,
         "text": text,
-        "reply_markup": {"inline_keyboard": buttons},
+        "reply_markup": {
+            "inline_keyboard": [
+                [{"text": "Открыть Dropcheck", "web_app": {"url": url}}]
+            ]
+        },
     }
 
 
-def summary(daily, source):
-    label = {"riot": "Riot", "api": "Внешний источник", "vinfo": "Пересылка VINFO"}[
-        source
-    ]
+def summary(daily):
     items = [
         f"• {SKINS[item['id']]['name']} — {item['vp']} VP" for item in daily["offers"]
     ]
-    return f"Магазин · {label}\n\n" + "\n".join(items)
+    minutes = max(0, (daily["expires_at"] - int(time.time())) // 60)
+    remaining = f"{minutes // 60} ч {minutes % 60} мин" if minutes else "меньше минуты"
+    return (
+        "Магазин VALORANT\n\n" + "\n".join(items) + f"\n\nДо обновления — {remaining}."
+    )
 
 
 def welcome(live):
-    return (
-        "Dropcheck · VALORANT\n\n"
-        + (
-            "Для проверки открой Mini App и выбери «Войти через Riot». Доступ зависит от разрешений Riot.\n\n"
-            if live
-            else "Прямой доступ Riot на этом сервере не настроен.\n\n"
-        )
-        + "Можно перенести предложения из VINFO Tracker. В его ежедневном магазине выбери «Отправить в Telegram» и перешли сюда оригинал с подписью. Это нужно повторять каждый день. Входом управляет VINFO.\n\n"
-        "/shop — показать сохранённые предложения. Никогда не присылай пароли, коды и ссылки входа."
+    instruction = (
+        "Открой Dropcheck, выбери регион и войди на сайте Riot. Доступ к магазину зависит от разрешений Riot."
+        if live
+        else ERROR_TEXT["disabled"]
     )
+    return f"Dropcheck · VALORANT\n\n{instruction}\n\n/shop — проверить магазин. Никогда не присылай пароли, коды и ссылки входа."
 
 
 def setup():

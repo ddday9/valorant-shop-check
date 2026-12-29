@@ -1,4 +1,4 @@
-"""A single current, source-labelled snapshot per Telegram user."""
+"""Validate the daily panel and cache the last successful response from Riot."""
 
 import json
 import sqlite3
@@ -19,12 +19,27 @@ CREATE TABLE IF NOT EXISTS daily (
     expires INTEGER NOT NULL,
     offers TEXT NOT NULL
 );
--- Keep existing API keys and move any pre-upgrade snapshots exactly once.
-INSERT OR IGNORE INTO daily
-    SELECT uid, 'api', 0, expires, offers FROM feeds
-    WHERE expires IS NOT NULL AND offers IS NOT NULL;
-UPDATE feeds SET expires=NULL, offers=NULL WHERE expires IS NOT NULL;
 """
+
+VP = "85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741"
+
+
+def convert(storefront: dict, captured_at: int) -> dict:
+    panel = storefront["SkinsPanelLayout"]
+    duration = panel["SingleItemOffersRemainingDurationInSeconds"]
+    if type(duration) is not int or not 1 <= duration <= 86400:
+        raise ValueError("Invalid daily duration")
+    prices = {}
+    for row in panel["SingleItemStoreOffers"]:
+        offer_id = row["OfferID"].lower()
+        if offer_id in prices:
+            raise ValueError("Duplicate daily offer")
+        prices[offer_id] = row["Cost"][VP]
+    order = panel.get("SingleItemOffers", list(prices))
+    return {
+        "expires_at": captured_at + duration,
+        "offers": [{"id": uid.lower(), "vp": prices[uid.lower()]} for uid in order],
+    }
 
 
 class Offer(BaseModel):
@@ -46,15 +61,13 @@ class Snapshot(BaseModel):
             raise ValueError("Unknown or duplicate skin level ID")
 
 
-def save(
-    conn: sqlite3.Connection, uid: int, source: str, shop: Snapshot, captured: int
-):
+def save(conn: sqlite3.Connection, uid: int, shop: Snapshot, captured: int):
     shop.check(int(time.time()))
     conn.execute(
         "INSERT OR REPLACE INTO daily VALUES (?,?,?,?,?)",
         (
             uid,
-            source,
+            "riot",
             captured,
             shop.expires_at,
             json.dumps(shop.model_dump(mode="json")["offers"]),
@@ -63,13 +76,15 @@ def save(
 
 
 def current(conn: sqlite3.Connection, uid: int):
+    # Older databases may contain imported rows. Never show those as Riot data.
     row = conn.execute(
-        "SELECT expires,offers,source FROM daily WHERE uid=? AND expires>?",
+        """SELECT d.expires,d.offers,d.captured FROM daily d JOIN linked USING (uid)
+           WHERE d.uid=? AND d.source='riot' AND d.expires>?""",
         (uid, int(time.time())),
     ).fetchone()
     if not row:
-        return None, None
+        return None
     offers = json.loads(row[1])
-    if any(item["id"] not in SKINS for item in offers):
-        return None, None
-    return {"expires_at": row[0], "offers": offers}, row[2]
+    if not offers or any(item["id"] not in SKINS for item in offers):
+        return None
+    return {"expires_at": row[0], "offers": offers, "captured_at": row[2]}

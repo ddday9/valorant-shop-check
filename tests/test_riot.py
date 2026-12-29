@@ -12,8 +12,9 @@ from cryptography.fernet import Fernet
 import linking
 import main
 import riot
-from import_shop import VP
-from tests.helpers import ID, forward, headers
+import telegram_api
+from shop import VP
+from tests.helpers import ID, TOKEN, headers
 
 SUBJECT = "0bf7a18d-54c5-4579-a40e-00bb975eedb9"
 IDS = [
@@ -170,7 +171,6 @@ def test_bound_ticket(client, provider):
         grant = conn.execute("SELECT grant FROM linked").fetchone()[0]
         assert b"initial-secret" not in grant and SUBJECT.encode() not in grant
         assert conn.execute("SELECT count(*) FROM pending").fetchone()[0] == 0
-    assert "Подключён Riot" in forward(client, 10)["text"]
 
 
 def test_expiry_and_consent(client, provider, monkeypatch):
@@ -288,3 +288,82 @@ def test_wrong_state_and_duplicate_begin(client, provider):
         client.get("/riot/callback", params=second, follow_redirects=False).status_code
         == 303
     )
+
+
+def chat(client, uid=10):
+    data = {
+        "message": {
+            "chat": {"type": "private", "id": uid},
+            "from": {"id": uid},
+            "text": "/shop",
+        }
+    }
+    auth = {"X-Telegram-Bot-Api-Secret-Token": telegram_api.webhook_secret(TOKEN)}
+    return client.post("/telegram", json=data, headers=auth).json()
+
+
+def test_chat_fetches_next_rotation_and_shares_cache(client, provider):
+    assert finish(client, provider).is_success
+    assert chat(client)["text"].count("1700 VP") == 4
+    assert " VP" not in chat(client, uid=20)["text"]
+    assert provider.calls.count("/token") == 1
+    provider.price = 2175
+    expire()
+    result = chat(client)
+    assert result["chat_id"] == 10
+    assert result["text"].count("2175 VP") == 4
+    assert "1700 VP" not in result["text"]
+    assert [offer["vp"] for offer in me(client)["shop"]["offers"]] == [2175] * 4
+    assert provider.calls.count("/token") == 2
+
+
+def test_chat_never_serves_expired_prices(client, provider):
+    finish(client, provider)
+    expire()
+    provider.rejected = 403
+    assert chat(client)["text"] == telegram_api.ERROR_TEXT["denied"]
+    assert not me(client)["shop"]
+
+
+def test_ignore_legacy_import_even_for_linked_player(client, provider):
+    finish(client, provider)
+    with main.db() as conn:
+        conn.execute("UPDATE daily SET source='api' WHERE uid=10")
+    provider.price = 1775
+    assert chat(client)["text"].count("1775 VP") == 4
+    assert provider.calls.count("/token") == 2
+
+
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        ("/token", "client"),
+        ("/userinfo", "identity"),
+        ("/api/token/v1", "entitlements"),
+    ],
+)
+def test_access_failure_stops_at_correct_stage(
+    client, provider, path, reason, monkeypatch
+):
+    def intercept(req):
+        if req.url.path == path:
+            return httpx.Response(403, json={"error": "not_allowed"})
+        return provider(req)
+
+    monkeypatch.setattr(main.links, "transport", httpx.MockTransport(intercept))
+    assert finish(client, provider).json() == {"detail": reason}
+    assert not me(client)["shop"]
+    assert not any("/store/" in call for call in provider.calls)
+
+
+def test_missing_setup_returns_clear_disabled_state(client):
+    assert chat(client)["text"] == telegram_api.ERROR_TEXT["disabled"]
+    assert not client.get("/health").json()["riot_configured"]
+    assert not me(client)["shop"]
+
+
+def test_config_does_not_imply_access(client, provider):
+    assert client.get("/health").json()["riot_configured"]
+    assert not me(client)["riot"]["linked"]
+    assert not me(client)["shop"]
+    assert not provider.calls

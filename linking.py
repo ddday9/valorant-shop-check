@@ -12,6 +12,8 @@ from cryptography.fernet import InvalidToken
 import riot
 import shop
 
+TERMINAL_ERRORS = {"reauth", "denied", "identity", "entitlements"}
+
 DDL = """
 CREATE TABLE IF NOT EXISTS pending (
     uid INTEGER PRIMARY KEY, state_hash TEXT UNIQUE, shard TEXT NOT NULL,
@@ -129,7 +131,7 @@ class Links:
                     "INSERT OR REPLACE INTO linked(uid,grant) VALUES (?,?)",
                     (uid, grant),
                 )
-                shop.save(conn, uid, "riot", daily, captured)
+                shop.save(conn, uid, daily, captured)
         except riot.Unavailable:
             with self.db() as conn:
                 conn.execute(
@@ -184,7 +186,7 @@ class Links:
             error = exc.reason
             retry_at = int(time.time()) + exc.delay
         with self.db() as conn:
-            if error in ("reauth", "denied"):
+            if error in TERMINAL_ERRORS:
                 updated = conn.execute(
                     "DELETE FROM linked WHERE uid=? AND lease=?", (uid, lease)
                 ).rowcount
@@ -199,8 +201,8 @@ class Links:
                     (grant, error, retry_at, uid, lease),
                 ).rowcount
                 if updated and not error:
-                    shop.save(conn, uid, "riot", daily, captured)
-        if updated and error in ("reauth", "denied"):
+                    shop.save(conn, uid, daily, captured)
+        if updated and error in TERMINAL_ERRORS:
             self.revoke(uid, grant)
             return error
         if not updated:
