@@ -18,6 +18,7 @@ from app.catalog import Catalog
 from app.crypto import SecretBox
 from app.db import open_db
 from app.images import Images
+from app.mobile_login import MobileLogins
 from app.riot.auth import RiotAuth
 from app.riot.client import RiotClient
 from app.service import StoreService
@@ -47,6 +48,7 @@ async def build(linked: bool = True, active: bool = True, region: str | None = "
     app = create_app()
     app.state.riot = riot
     app.state.service = service
+    app.state.mobile = MobileLogins(service._auth, service)
     app.state.catalog = catalog
     app.state.images = Images(httpx.AsyncClient(timeout=20), catalog, data / "images")
     app.dependency_overrides[current_user] = lambda: USER

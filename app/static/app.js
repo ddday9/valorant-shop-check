@@ -40,6 +40,7 @@ async function api(method, path, body) {
 
 function show(id) {
   clearInterval(timer);
+  onReturn = null;
   view.replaceChildren(document.getElementById(id).content.cloneNode(true));
   return (name) => view.querySelector(`[data-slot="${name}"]`);
 }
@@ -174,17 +175,104 @@ function showSkin(item) {
 
 // --- экраны ---
 
+// Вход через Riot Mobile. Подтверждения ждёт сервер, здесь только узнаём результат:
+// пока человек в другом приложении, эта страница может быть остановлена.
 function showLogin(reason) {
   const slot = show("t-login");
   if (reason) { slot("reason").textContent = reason; slot("reason").hidden = false; }
+  const screen = view.firstElementChild;
+  const phone = tg?.initData ? /android|ios/.test(tg.platform) : matchMedia("(pointer: coarse)").matches;
+  slot("phone").hidden = !phone;
+  slot("desktop").hidden = phone;
+  const button = view.querySelector("[data-act=open]");
+  const renew = view.querySelector("[data-act=renew]"), qr = view.querySelector(".qr");
+  let url = "", waiting = false, renewals = 0, checking = false;
+  const stale = (on) => { renew.hidden = !on; qr.hidden = on; };  // просроченный код не показываем
+
+  const prepare = async () => {
+    button.disabled = true;
+    try {
+      const login = await api("POST", "/link/mobile", { tz: timezone });
+      if (!screen.isConnected) return;
+      url = login.url;
+      button.disabled = false;
+      drawQr(qr, login.qr);
+      stale(false);
+    } catch (e) {
+      url = "";
+      stale(true);
+      fail(slot, e);
+      button.disabled = false;  // повторное нажатие попробует ещё раз
+    }
+  };
+  const check = async () => {
+    if (!url || checking) return;
+    checking = true;
+    try {
+      const { status, message } = await api("GET", "/link/mobile");
+      if (!screen.isConnected) return;
+      if (status === "done") {
+        clearInterval(timer);
+        tg?.HapticFeedback?.notificationOccurred("success");
+        slot("status").textContent = "Вход подтверждён, открываем магазин…";
+        me = await api("GET", "/me");
+        return await openStore();
+      }
+      if (status === "waiting") return;
+      url = "";
+      slot("status").textContent = "";
+      if (waiting || status === "failed") fail(slot, new Error(message));
+      waiting = false;
+      if (renewals++ < 5) await prepare(); else stale(true);
+    } catch { /* нет связи — следующая проверка через пару секунд */ } finally { checking = false; }
+  };
+
+  button.addEventListener("click", async () => {
+    slot("error").hidden = true;
+    renewals = 0;
+    if (!url) await prepare();
+    if (!url) return;
+    waiting = true;
+    slot("status").textContent = "Ждём подтверждения в Riot Mobile…";
+    openUrl(url);
+  });
+  renew.addEventListener("click", () => { slot("error").hidden = true; renewals = 0; prepare(); });
+  on("browser", () => showBrowserLogin());
+  timer = setInterval(check, 2000);
+  onReturn = check;
+  prepare();
+}
+
+let onReturn = null;
+document.addEventListener("visibilitychange", () => { if (!document.hidden) onReturn?.(); });
+
+function openUrl(url) {
+  if (tg?.initData && tg.openLink) tg.openLink(url); else window.open(url, "_blank", "noopener");
+}
+
+function drawQr(canvas, rows) {
+  const cell = 8, quiet = 4;
+  canvas.width = canvas.height = (rows.length + quiet * 2) * cell;
+  const paint = canvas.getContext("2d");
+  paint.fillStyle = "#fff";
+  paint.fillRect(0, 0, canvas.width, canvas.height);
+  paint.fillStyle = "#000";
+  rows.forEach((row, y) => [...row].forEach((dark, x) => {
+    if (dark === "1") paint.fillRect((x + quiet) * cell, (y + quiet) * cell, cell, cell);
+  }));
+}
+
+function showBrowserLogin() {
+  const slot = show("t-browser");
   const form = view.querySelector("form");
   const input = form.querySelector("textarea");
   const submit = form.querySelector("[type=submit]");
+  on("back", () => showLogin());
 
   on("open", async () => {
     try {
       const { url } = await api("POST", "/link/start");
-      tg?.openLink ? tg.openLink(url) : window.open(url, "_blank", "noopener");
+      openUrl(url);
     } catch (e) { fail(slot, e); }
   });
   on("paste", async () => {
@@ -340,7 +428,7 @@ function bindSettings(slot) {
     catch (e) { fail(slot, e); sync(); }
   });
   on("unlink", async () => {
-    if (!(await confirmBox("Отключить аккаунт? Ключ доступа, настройки и избранное будут удалены."))) return;
+    if (!(await confirmBox("Отключить аккаунт? Сессия, настройки и избранное будут удалены."))) return;
     try { me = await api("DELETE", "/account"); favorites = []; showLogin(); } catch (e) { fail(slot, e); }
   });
 }

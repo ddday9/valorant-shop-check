@@ -15,7 +15,9 @@ from .catalog import Catalog
 from .config import Settings, get_settings
 from .crypto import SecretBox
 from .db import open_db
+from .http import build_http
 from .images import Images
+from .mobile_login import MobileLogins
 from .riot.auth import RiotAuth
 from .riot.client import RiotClient
 from .scheduler import Notifier
@@ -27,19 +29,13 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
 
 
-def build_http() -> httpx.AsyncClient:
-    return httpx.AsyncClient(
-        timeout=httpx.Timeout(20, connect=10),
-        headers={"User-Agent": "vitrina-store-bot/1.0"},
-        follow_redirects=False,
-    )
-
-
-def build_service(settings: Settings, http: httpx.AsyncClient, sessions, catalog: Catalog) -> StoreService:
+def build_service(
+    settings: Settings, http: httpx.AsyncClient, sessions, catalog: Catalog, auth: RiotAuth
+) -> StoreService:
     return StoreService(
         db=sessions,
         box=SecretBox(settings.data_key.get_secret_value()),
-        auth=RiotAuth(http, mode=settings.riot_auth_mode, dpop=settings.riot_dpop),
+        auth=auth,
         riot=RiotClient(http, catalog.client_version),
         catalog=catalog,
         cooldown_s=settings.refresh_cooldown_s,
@@ -54,7 +50,9 @@ async def lifespan(app: FastAPI):
     http = build_http()
     catalog = app.state.catalog = Catalog(http, settings.data_dir / "catalog.json", settings.catalog_language)
     app.state.images = Images(http, catalog, settings.data_dir / "images")
-    service = app.state.service = build_service(settings, http, sessions, catalog)
+    auth = RiotAuth(http, mode=settings.riot_auth_mode, dpop=settings.riot_dpop)
+    service = app.state.service = build_service(settings, http, sessions, catalog, auth)
+    mobile = app.state.mobile = MobileLogins(auth, service)
     bot = Bot(settings.bot_token.get_secret_value(), default=DefaultBotProperties(parse_mode="HTML"))
     dispatcher = build_dispatcher(service, settings.public_url)
     await setup_bot(bot, settings.public_url)
@@ -71,6 +69,7 @@ async def lifespan(app: FastAPI):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await mobile.close()
         await bot.session.close()
         await http.aclose()
         await engine.dispose()

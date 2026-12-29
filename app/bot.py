@@ -31,7 +31,7 @@ NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 WELCOME = (
     "Здесь можно посмотреть свой ежедневный магазин VALORANT, не запуская игру.\n\n"
-    "Откройте приложение и подключите аккаунт Riot. Пароль вы вводите только на сайте Riot.\n\n"
+    "Откройте приложение и войдите через Riot Mobile. Это нужно один раз, дальше магазин открывается сам.\n\n"
     "/store — магазин сообщением\n"
     "/logout — отключить аккаунт и удалить данные\n\n"
     "Неофициальный сервис, не связан с Riot Games."
@@ -91,7 +91,7 @@ async def on_store(message: Message, service: StoreService, app_url: str) -> Non
 @router.message(Command("logout"))
 async def on_logout(message: Message, service: StoreService) -> None:
     await service.unlink(message.from_user.id)
-    await message.answer("Аккаунт отключён, ключ доступа и все данные удалены.")
+    await message.answer("Аккаунт отключён, сессия и все данные удалены.")
 
 
 @router.message(F.text.contains("localhost/redirect"))

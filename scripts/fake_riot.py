@@ -1,7 +1,7 @@
 """Имитация Riot и valorant-api.com для тестов и демо.
 
 Проверяет то же, что положено настоящему серверу по стандартам: PKCE, подпись DPoP,
-одноразовость кода и refresh-токена. Скины настоящие, набор магазина выдуман.
+одноразовость кода и refresh-токена. Вход через Riot Mobile повторяет известный протокол. Скины настоящие, набор магазина выдуман.
 """
 
 import base64
@@ -16,6 +16,9 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
+from app.http import build_http
+
+COOKIE_PATHS = ("/.well-known/openid-configuration", "/api/v1/login-token", "/authorize", "/logout")
 VP = "85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741"
 PUUID = "11111111-2222-3333-4444-555555555555"
 MEDIA = "https://media.valorant-api.com"
@@ -89,6 +92,11 @@ class FakeRiot:
         self.refresh_tokens: dict[str, str | None] = {}
         self.access_tokens: dict[str, str | None] = {}
         self.calls: list[str] = []
+        # Вход через Riot Mobile
+        self.mobile: dict[str, dict] = {}
+        self.login_tokens: set[str] = set()
+        self.ssids: set[str] = set()
+        self.code_flow = True
 
     # --- то, что происходит в браузере пользователя ---
 
@@ -108,9 +116,25 @@ class FakeRiot:
     def expire_access(self) -> None:
         self.access_tokens.clear()
 
+    def approve(self, mobile_url: str) -> None:
+        """Человек нажал «Подтвердить» в Riot Mobile."""
+        url = urlsplit(mobile_url)
+        assert url.hostname == "qrlogin.riotgames.com" and url.path == "/riotmobile"
+        suuid = parse_qs(url.query)["suuid"][0]
+        token = secrets.token_hex(8)
+        self.login_tokens.add(token)
+        self.mobile[suuid]["token"] = token
+
     # --- сервер ---
 
     async def handle(self, req: httpx.Request) -> httpx.Response:
+        resp = await self._handle(req)
+        if req.url.host.endswith("riotgames.com"):
+            # Настоящие серверы ставят cookies на каждый ответ
+            resp.headers = httpx.Headers([*resp.headers.multi_items(), ("Set-Cookie", f"edge={secrets.token_hex(4)}; Path=/")])
+        return resp
+
+    async def _handle(self, req: httpx.Request) -> httpx.Response:
         self.calls.append(f"{req.method} {req.url.host}{req.url.path}")
         if req.url.host == "valorant-api.com":
             return self._catalog(req.url.path)
@@ -119,6 +143,11 @@ class FakeRiot:
             return httpx.Response(503) if self.down else httpx.Response(200, content=content)
         if self.down:
             return httpx.Response(503, text="<html>maintenance</html>")
+        cookies = dict(c.split("=", 1) for c in req.headers.get("Cookie", "").split("; ") if c)
+        if req.url.host == "authenticate.riotgames.com" or req.url.path in COOKIE_PATHS:
+            return self._cookie_login(req, cookies)
+        # Во всех остальных запросах cookies быть не должно: иначе сессия одного уйдёт с запросом другого
+        assert not cookies, f"cookies leaked to {req.url.host}{req.url.path}"
         if str(req.url) == "https://auth.riotgames.com/token":
             return self._token(req)
         if not self._authorized(req):
@@ -143,7 +172,49 @@ class FakeRiot:
         return httpx.Response(404, json={})
 
     def client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=httpx.MockTransport(self.handle))
+        return build_http(httpx.MockTransport(self.handle))
+
+    def _cookie_login(self, req: httpx.Request, cookies: dict) -> httpx.Response:
+        path = req.url.path
+        if path == "/.well-known/openid-configuration":
+            return httpx.Response(200, json={})
+        if path == "/api/v1/login" and req.method == "POST":
+            body = json.loads(req.content)
+            assert body["type"] == "auth" and body["qrcode"] == {} and "sdksid=" in req.headers["baggage"]
+            suuid = secrets.token_hex(8)
+            self.mobile[suuid] = {}
+            data = {"type": "auth", "cluster": "ec1", "suuid": suuid, "timestamp": 1798536000}
+            return httpx.Response(200, json=data, headers={"Set-Cookie": f"authenticator.sid={suuid}; HttpOnly"})
+        if path == "/api/v1/login":
+            login = self.mobile.get(cookies.get("authenticator.sid"))
+            if login is None:
+                return httpx.Response(404, json={})
+            if "token" in login:
+                return httpx.Response(200, json={"type": "success", "success": {"login_token": login["token"]}})
+            return httpx.Response(200, json={"type": "auth"})
+        if path == "/api/v1/login-token":
+            body = json.loads(req.content)
+            assert body["persist_login"] is True
+            if body["login_token"] not in self.login_tokens:
+                return httpx.Response(400, json={})
+            self.login_tokens.remove(body["login_token"])
+            return httpx.Response(204, headers={"Set-Cookie": f"ssid={self._ssid()}; HttpOnly"})
+        if path == "/logout":
+            self.ssids.discard(cookies.get("ssid"))
+            return httpx.Response(200, json={})
+        # /authorize
+        if cookies.get("ssid") not in self.ssids:
+            return httpx.Response(303, headers={"Location": "https://authenticate.riotgames.com/login?client_id=riot-client"})
+        self.ssids.remove(cookies["ssid"])
+        location = self.login(str(req.url))
+        if "response_type=code" in str(req.url) and not self.code_flow:
+            self.logins.clear()
+        return httpx.Response(303, headers={"Location": location, "Set-Cookie": f"ssid={self._ssid()}; HttpOnly"})
+
+    def _ssid(self) -> str:
+        ssid = secrets.token_hex(12)
+        self.ssids.add(ssid)
+        return ssid
 
     def _access(self, jkt: str | None) -> str:
         token = secrets.token_hex(12)

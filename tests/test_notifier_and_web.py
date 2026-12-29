@@ -6,14 +6,11 @@ import time
 from unittest.mock import AsyncMock
 from urllib.parse import urlencode
 
-import httpx
 import pytest
 from aiogram.exceptions import TelegramForbiddenError
 
-from app.config import Settings, get_settings
 from app.images import Images
 from app.scheduler import Notifier
-from app.web import create_app
 from scripts.fake_riot import BROKEN_ICON, PLACEHOLDER, PNG, SKINS, skin_id
 from tests.test_service import ME, expire_session, link
 
@@ -74,19 +71,6 @@ def init_data(user_id=ME, token=TOKEN, age=0):
     secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
     fields["hash"] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
     return {"Authorization": "tma " + urlencode(fields)}
-
-
-@pytest.fixture
-async def web(service, riot, tmp_path):
-    app = create_app()
-    app.state.service = service
-    app.state.catalog = service._catalog
-    app.state.images = Images(riot.client(), service._catalog, tmp_path / "images")
-    app.dependency_overrides[get_settings] = lambda: Settings(
-        bot_token=TOKEN, data_key="x", public_url="https://app.example", _env_file=None
-    )
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://t") as client:
-        yield client
 
 
 async def test_full_path_through_http(web, riot):

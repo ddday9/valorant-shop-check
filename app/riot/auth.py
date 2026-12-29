@@ -1,11 +1,13 @@
 """Вход в Riot: OAuth 2.0 Authorization Code + PKCE, при необходимости с DPoP (RFC 9449).
 
-Пароль вводится только на странице Riot. Сюда попадает адрес, на который Riot
-перенаправил браузер (http://localhost/redirect?code=...). Код одноразовый и без
-code_verifier, который хранится на сервере, бесполезен.
+Основной путь — подтверждение в приложении Riot Mobile: Riot выдаёт серверу сессию,
+и дальше человек ничего не делает. Запасной путь — вход в браузере: оттуда приходит
+адрес http://localhost/redirect?code=... с одноразовым кодом, бесполезным без
+code_verifier, который хранится на сервере. Пароль сюда не попадает ни в одном случае.
 """
 
 import base64
+import contextlib
 import hashlib
 import json
 import secrets
@@ -18,11 +20,18 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
-from .errors import LoginFailed, RiotUnavailable, SessionExpired
+from .errors import LoginExpired, LoginFailed, RiotError, RiotUnavailable, SessionExpired
 
 AUTHORIZE_URL = "https://auth.riotgames.com/authorize"
 TOKEN_URL = "https://auth.riotgames.com/token"  # noqa: S105
+DISCOVERY_URL = "https://auth.riotgames.com/.well-known/openid-configuration"
+LOGIN_TOKEN_URL = "https://auth.riotgames.com/api/v1/login-token"  # noqa: S105
+LOGOUT_URL = "https://auth.riotgames.com/logout"
+MOBILE_LOGIN_URL = "https://authenticate.riotgames.com/api/v1/login"
+MOBILE_APP_URL = "https://qrlogin.riotgames.com/riotmobile"
 CLIENT_ID = "riot-client"
+# Вход по QR-коду Riot рассчитан на свой клиент, поэтому запросы к нему идут от того же имени, что и client_id
+MOBILE_USER_AGENT = "RiotGamesApi/24.9.1.4445 rso-authenticator (Windows;10;;Professional, x64) riot_client/0"
 REDIRECT_URI = "http://localhost/redirect"
 SCOPE = "openid link ban lol_region account"
 
@@ -103,6 +112,15 @@ class PendingLogin:
 
 
 @dataclass
+class MobileLogin:
+    """Вход, который ждёт подтверждения в Riot Mobile."""
+
+    url: str
+    sdk_sid: str
+    cookies: dict[str, str]
+
+
+@dataclass
 class RiotSession:
     access_token: str
     expires_at: float
@@ -110,6 +128,8 @@ class RiotSession:
     refresh_token: str | None = None
     dpop_pem: str | None = None
     scheme: str = "Bearer"
+    # Сессия Riot после входа через Riot Mobile: позволяет войти заново без участия человека
+    cookies: dict[str, str] | None = None
 
     @property
     def is_fresh(self) -> bool:
@@ -155,13 +175,119 @@ class RiotAuth:
         self._dpop = dpop
         self._nonce: str | None = None
 
-    def begin(self) -> tuple[str, PendingLogin]:
-        key = DPoPKey() if self._dpop and self._mode == "code" else None
+    # --- вход через Riot Mobile --------------------------------------------
+
+    async def mobile_begin(self) -> MobileLogin:
+        """Просит у Riot вход по QR-коду. Ссылка из кода открывает Riot Mobile прямо на телефоне."""
+        login = MobileLogin(url="", sdk_sid=secrets.token_hex(16), cookies={})
+        body = {
+            "client_id": CLIENT_ID,
+            "language": "en_US",
+            "platform": "windows",
+            "remember": False,
+            "type": "auth",
+            "qrcode": {},
+        }
+        await self._mobile_call("GET", DISCOVERY_URL, login)  # выдаёт начальные cookies
+        data = await self._mobile_call("POST", MOBILE_LOGIN_URL, login, body)
+        if not all(data.get(k) for k in ("cluster", "suuid", "timestamp")):
+            raise RiotUnavailable(f"mobile login: no session, type={data.get('type')!r}")
+        query = {
+            "cluster": data["cluster"],
+            "suuid": data["suuid"],
+            "timestamp": data["timestamp"],
+            "utm_source": "riotclient",
+            "utm_medium": "client",
+            "utm_campaign": "qrlogin-riotmobile",
+        }
+        login.url = f"{MOBILE_APP_URL}?{urlencode(query)}"
+        return login
+
+    async def mobile_poll(self, login: MobileLogin) -> str | None:
+        """Токен входа, если человек уже подтвердил, иначе None."""
+        data = await self._mobile_call("GET", MOBILE_LOGIN_URL, login)
+        if data.get("type") == "success":
+            token = (data.get("success") or {}).get("login_token")
+            if not token:
+                raise LoginFailed("mobile login: success without login_token")
+            return token
+        if data.get("type") == "error":
+            raise LoginExpired("mobile login: rejected or expired")
+        return None
+
+    async def mobile_finish(self, login_token: str) -> RiotSession:
+        login = MobileLogin(url="", sdk_sid=secrets.token_hex(16), cookies={})
+        body = {"authentication_type": None, "code_verifier": "", "login_token": login_token, "persist_login": True}
+        await self._mobile_call("POST", LOGIN_TOKEN_URL, login, body)
+        if "ssid" not in login.cookies:
+            raise LoginFailed("login-token: no session cookie")
+        return await self.login_with_cookies(login.cookies)
+
+    async def _mobile_call(self, method: str, url: str, login: MobileLogin, body: dict | None = None) -> dict:
+        headers = {
+            "Accept": "application/json",
+            "User-Agent": MOBILE_USER_AGENT,
+            "baggage": f"sdksid={login.sdk_sid}",
+        } | cookie_header(login.cookies)
+        try:
+            resp = await self._http.request(method, url, headers=headers, json=body)
+        except httpx.HTTPError as exc:
+            raise RiotUnavailable(f"mobile login: {type(exc).__name__}") from exc
+        keep_cookies(login.cookies, resp)
+        if resp.status_code in (404, 410):
+            raise LoginExpired(f"mobile login: HTTP {resp.status_code}")
+        if resp.status_code not in (200, 204):
+            raise RiotUnavailable(f"{url.split('/')[2]}: HTTP {resp.status_code}")
+        return _json(resp)
+
+    async def login_with_cookies(self, cookies: dict[str, str]) -> RiotSession:
+        """Получает токены по живой сессии Riot, без участия человека.
+
+        Riot меняет cookies при каждом таком входе, поэтому словарь обновляется на месте:
+        новые значения не потеряются, даже если вход прервётся на полпути.
+        """
+        error: RiotError | None = None
+        for mode in dict.fromkeys((self._mode, "implicit")):
+            try:
+                return await self._authorize(cookies, mode)
+            except RiotError as exc:
+                error = exc
+        raise error
+
+    async def _authorize(self, cookies: dict[str, str], mode: str) -> RiotSession:
+        url, pending = self.begin(mode)
+        try:
+            resp = await self._http.get(url, headers=cookie_header(cookies))
+        except httpx.HTTPError as exc:
+            raise RiotUnavailable(f"authorize: {type(exc).__name__}") from exc
+        keep_cookies(cookies, resp)
+        location = resp.headers.get("Location", "")
+        if urlsplit(location).hostname == "authenticate.riotgames.com":
+            raise SessionExpired(f"authorize {mode}: login required")
+        if not location.startswith(REDIRECT_URI):
+            raise RiotUnavailable(f"authorize {mode}: HTTP {resp.status_code} without redirect")
+        # Ответ пришёл прямо от Riot, а не от человека, поэтому state здесь ничего не защищает
+        params = {"state": pending.state} | parse_redirect(location)
+        session = await self.finish(params, pending)
+        session.cookies = cookies
+        return session
+
+    async def logout(self, session: RiotSession) -> None:
+        """Закрывает сессию на стороне Riot. Неудача не мешает удалить данные у себя."""
+        if session.cookies:
+            with contextlib.suppress(httpx.HTTPError):
+                await self._http.get(LOGOUT_URL, headers=cookie_header(session.cookies))
+
+    # --- вход в браузере и токены ------------------------------------------
+
+    def begin(self, mode: str | None = None) -> tuple[str, PendingLogin]:
+        mode = mode or self._mode
+        key = DPoPKey() if self._dpop and mode == "code" else None
         pending = PendingLogin(
             state=secrets.token_urlsafe(24),
             nonce=secrets.token_urlsafe(16),
             verifier=secrets.token_urlsafe(48),
-            mode=self._mode,
+            mode=mode,
             dpop_pem=key.dump() if key else None,
         )
         params = {
@@ -170,7 +296,7 @@ class RiotAuth:
             "state": pending.state,
             "nonce": pending.nonce,
         }
-        if self._mode == "code":
+        if mode == "code":
             challenge = b64url(hashlib.sha256(pending.verifier.encode()).digest())
             params |= {
                 "response_type": "code",
@@ -211,9 +337,18 @@ class RiotAuth:
         return self._session(data, pending.dpop_pem)
 
     async def refresh(self, session: RiotSession) -> RiotSession:
-        """Меняет refresh-токен на новую пару. Старый после этого недействителен."""
-        if not session.refresh_token:
-            raise SessionExpired("no refresh token")
+        """Новые токены взамен истёкших. Старый refresh-токен после этого недействителен."""
+        if session.refresh_token:
+            try:
+                return await self._refresh_token(session)
+            except SessionExpired:
+                if not session.cookies:
+                    raise
+        if session.cookies:
+            return await self.login_with_cookies(session.cookies)
+        raise SessionExpired("nothing to refresh with")
+
+    async def _refresh_token(self, session: RiotSession) -> RiotSession:
         data = await self._token_request(
             {
                 "grant_type": "refresh_token",
@@ -227,6 +362,7 @@ class RiotAuth:
         fresh.refresh_token = fresh.refresh_token or session.refresh_token
         fresh.id_token = fresh.id_token or session.id_token
         fresh.scheme = session.scheme
+        fresh.cookies = session.cookies
         return fresh
 
     @staticmethod
@@ -264,6 +400,19 @@ class RiotAuth:
                 raise on_reject(f"token endpoint: {resp.status_code} {error}")
             raise RiotUnavailable(f"token endpoint: HTTP {resp.status_code}")
         raise RiotUnavailable("token endpoint: DPoP nonce rejected")
+
+
+def cookie_header(cookies: dict[str, str]) -> dict[str, str]:
+    return {"Cookie": "; ".join(f"{k}={v}" for k, v in cookies.items())} if cookies else {}
+
+
+def keep_cookies(cookies: dict[str, str], resp: httpx.Response) -> None:
+    for line in resp.headers.get_list("set-cookie"):
+        name, _, value = line.split(";")[0].partition("=")
+        if value.strip():
+            cookies[name.strip()] = value.strip()
+        else:
+            cookies.pop(name.strip(), None)
 
 
 def _seconds(value) -> int:

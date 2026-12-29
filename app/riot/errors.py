@@ -18,6 +18,11 @@ class LoginFailed(RiotError):
     status = 400
 
 
+class LoginExpired(LoginFailed):
+    code = "login_expired"
+    message = "Время на подтверждение вышло. Начните вход ещё раз."
+
+
 class SessionExpired(RiotError):
     code = "session_expired"
     message = "Riot завершил сессию. Войдите в аккаунт ещё раз."

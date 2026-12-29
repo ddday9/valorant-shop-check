@@ -135,6 +135,11 @@ footer{padding:20px var(--pad) 28px;font-size:15px;color:var(--muted)}
 
 /* Вход и сообщения */
 .login{padding:24px var(--pad) 32px;display:grid;gap:20px;justify-items:start}
+.stack{display:grid;gap:14px;justify-items:start;width:100%}
+.stack .btn{width:100%}
+.qr{width:min(100%,280px);aspect-ratio:1;border-radius:6px;background:#fff;image-rendering:pixelated}
+.waiting{font-weight:600}
+.waiting:empty{display:none}
 .steps{counter-reset:s;display:grid;gap:24px;width:100%}
 .steps li{counter-increment:s;display:grid;gap:12px;justify-items:start;padding-left:40px;position:relative}
 .steps li::before{content:counter(s);position:absolute;left:0;top:-4px;font:750 34px/1 "Sofia Rack",sans-serif}

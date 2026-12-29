@@ -21,7 +21,31 @@
   <template id="t-login">
     <section class="login">
       <p class="notice" data-slot="reason" hidden></p>
-      <h1>Подключите аккаунт Riot, и магазин будет появляться здесь каждый день</h1>
+      <h1>Войдите один раз, дальше магазин открывается сам</h1>
+      <div class="stack" data-slot="phone">
+        <p>Подтвердите вход в приложении Riot Mobile и вернитесь сюда.</p>
+        <button class="btn" data-act="open" disabled>Открыть Riot Mobile</button>
+      </div>
+      <div class="stack" data-slot="desktop" hidden>
+        <p>Отсканируйте код в приложении Riot Mobile. Сканер там справа вверху.</p>
+        <canvas class="qr" role="img" aria-label="QR-код для входа через Riot Mobile"></canvas>
+        <button class="btn" data-act="renew" hidden>Обновить код</button>
+      </div>
+      <p class="waiting" role="status" data-slot="status"></p>
+      <p class="error" role="alert" data-slot="error" hidden></p>
+      <button class="link" data-act="browser">Нет Riot Mobile? Войти в браузере</button>
+      <div class="terms">
+        <h2>Что важно знать</h2>
+        <p>Пароль сюда не попадает. Сервер хранит вашу сессию Riot в зашифрованном виде. Она даёт больше, чем просмотр магазина, поэтому входите, только если доверяете владельцу бота. «Отключить аккаунт» в настройках удаляет её.</p>
+        <p>Подтверждайте вход в Riot Mobile, только если сами начали его здесь.</p>
+        <p>Riot не одобряет сторонний просмотр магазина. Гарантии, что к аккаунту не будет претензий, нет.</p>
+      </div>
+    </section>
+  </template>
+
+  <template id="t-browser">
+    <section class="login">
+      <h1>Вход в браузере</h1>
       <ol class="steps">
         <li>
           <p>Войдите на сайте Riot. Пароль вы вводите только там.</p>
@@ -44,11 +68,7 @@
           </form>
         </li>
       </ol>
-      <div class="terms">
-        <h2>Что важно знать</h2>
-        <p>Сервер хранит ключ доступа к аккаунту в зашифрованном виде. Ключ позволяет больше, чем смотреть магазин, поэтому подключайтесь, только если доверяете владельцу бота. Удалить ключ можно в настройках.</p>
-        <p>Riot не одобряет сторонний просмотр магазина. Гарантии, что к аккаунту не будет претензий, нет.</p>
-      </div>
+      <button class="link" data-act="back">Вернуться ко входу через Riot Mobile</button>
     </section>
   </template>
 

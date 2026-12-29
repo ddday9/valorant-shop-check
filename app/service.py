@@ -1,6 +1,7 @@
 """Основная логика: привязка аккаунта, получение магазина, настройки уведомлений."""
 
 import asyncio
+import contextlib
 import logging
 import time
 import weakref
@@ -15,7 +16,7 @@ from .crypto import SecretBox, SecretBoxError
 from .db import Favorite, PendingLoginRow, User
 from .riot.auth import PendingLogin, RiotAuth, RiotSession, parse_redirect
 from .riot.client import SHARDS, RiotClient
-from .riot.errors import LoginFailed, RegionUnknown, RiotError, SessionExpired
+from .riot.errors import LoginFailed, RegionUnknown, RiotError, RiotUnavailable, SessionExpired
 
 log = logging.getLogger(__name__)
 
@@ -90,28 +91,36 @@ class StoreService:
         async with self._lock(tg_id):
             pending = await self._take_pending(tg_id, params.get("state", ""))
             session = await self._auth.finish(params, pending)
-            puuid, name = await self._riot.account(session)
-            try:
-                region = await self._riot.region(session)
-            except RegionUnknown as exc:
-                log.warning("Регион не определён: %s", exc)
-                region = None
-            async with self._db.begin() as db:
-                user = await db.get(User, tg_id) or User(tg_id=tg_id, notify_hour=10, tz="Europe/Moscow")
-                db.add(user)
-                first_time = user.puuid is None
-                if user.puuid != puuid:
-                    user.region = None
-                user.puuid, user.riot_name = puuid, name
-                user.region = region or user.region
-                user.session_enc = self._box.seal(session.to_dict())
-                user.store = user.wallet = user.store_fetched_at = None
-                if tz and valid_tz(tz) and first_time:
-                    user.tz = tz
-                user.notify_attempts = 0
-                if user.notify_enabled:
-                    user.next_notify_at = next_notification(user.notify_hour, user.tz)
+            await self._save_link(tg_id, session, tz)
         return await self.profile(tg_id)
+
+    async def link_session(self, tg_id: int, session: RiotSession, tz: str | None = None) -> None:
+        """Привязывает аккаунт, вход в который подтвердили в Riot Mobile."""
+        async with self._lock(tg_id):
+            await self._save_link(tg_id, session, tz)
+
+    async def _save_link(self, tg_id: int, session: RiotSession, tz: str | None) -> None:
+        puuid, name = await self._riot.account(session)
+        try:
+            region = await self._riot.region(session)
+        except RegionUnknown as exc:
+            log.warning("Регион не определён: %s", exc)
+            region = None
+        async with self._db.begin() as db:
+            user = await db.get(User, tg_id) or User(tg_id=tg_id, notify_hour=10, tz="Europe/Moscow")
+            db.add(user)
+            first_time = user.puuid is None
+            if user.puuid != puuid:
+                user.region = None
+            user.puuid, user.riot_name = puuid, name
+            user.region = region or user.region
+            user.session_enc = self._box.seal(session.to_dict())
+            user.store = user.wallet = user.store_fetched_at = None
+            if tz and valid_tz(tz) and first_time:
+                user.tz = tz
+            user.notify_attempts = 0
+            if user.notify_enabled:
+                user.next_notify_at = next_notification(user.notify_hour, user.tz)
 
     async def set_region(self, tg_id: int, region: str) -> dict:
         if region not in SHARDS:
@@ -126,7 +135,15 @@ class StoreService:
 
     async def unlink(self, tg_id: int) -> None:
         """Удаляет о пользователе всё, включая настройки и избранное."""
-        async with self._lock(tg_id), self._db.begin() as db:
+        async with self._lock(tg_id):
+            user = await self._load(tg_id)
+            if user.session_enc:
+                with contextlib.suppress(SecretBoxError):
+                    await self._auth.logout(RiotSession(**self._box.open(user.session_enc)))
+            await self._forget(tg_id)
+
+    async def _forget(self, tg_id: int) -> None:
+        async with self._db.begin() as db:
             await db.execute(delete(PendingLoginRow).where(PendingLoginRow.tg_id == tg_id))
             await db.execute(delete(Favorite).where(Favorite.tg_id == tg_id))
             await db.execute(delete(User).where(User.tg_id == tg_id))
@@ -199,7 +216,12 @@ class StoreService:
         )
 
     async def _refresh(self, user: User, session: RiotSession) -> RiotSession:
-        fresh = await self._auth.refresh(session)
+        try:
+            fresh = await self._auth.refresh(session)
+        except RiotUnavailable:
+            # Cookies могли обновиться до сбоя, старые Riot уже не примет
+            await self._save(user, session_enc=self._box.seal(session.to_dict()))
+            raise
         # Сохраняем сразу: старый refresh-токен уже не действует.
         await self._save(user, session_enc=self._box.seal(fresh.to_dict()))
         return fresh

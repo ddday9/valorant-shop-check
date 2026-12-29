@@ -9,7 +9,8 @@ from aiogram.methods import DeleteMessage, DeleteWebhook, SendMessage
 from aiogram.types import Chat, Message, Update, User
 
 from app.bot import build_dispatcher, setup_bot
-from scripts.check_riot import try_variant
+from app.riot.auth import RiotAuth
+from scripts.check_riot import browser_login, check_shop, mobile_login
 from tests.test_service import ME, link
 
 URL = "https://app.example"
@@ -86,12 +87,27 @@ async def test_groups_are_ignored(say):
 
 
 @pytest.mark.parametrize(("mode", "dpop"), [("code", True), ("code", False), ("implicit", False)])
-async def test_check_script(riot, monkeypatch, mode, dpop):
-    monkeypatch.setattr("webbrowser.open", lambda _: True)
-    out = []
-    await try_variant(
-        riot.client(), mode, dpop, None, ask=lambda _: riot.login(out[0].split("\n\n")[1]), say=out.append
-    )
+async def test_check_script_browser(riot, mode, dpop):
+    out, http = [], riot.client()
+    auth = RiotAuth(http, mode=mode, dpop=dpop)
+    session = await browser_login(auth, ask=lambda _: riot.login(out[0].split("\n\n")[1]), say=out.append)
+    await check_shop(http, auth, session, None, say=out.append)
     text = "\n".join(out)
-    assert "Vandal «Жнец»" in text and ("Автообновление работает" in text) == (mode == "code")
+    assert "Vandal «Жнец»" in text and ("refresh-токену работает" in text) == (mode == "code")
     assert not any(t in text for t in [*riot.access_tokens, *riot.refresh_tokens])
+
+
+async def test_check_script_mobile(riot):
+    out, http = [], riot.client()
+    auth = RiotAuth(http)
+
+    def say(text):
+        out.append(text)
+        if "qrlogin" in text:
+            riot.approve(text.split("\n\n")[1].strip())
+
+    session = await mobile_login(auth, say=say, poll_s=0.01)
+    await check_shop(http, auth, session, None, say=say)
+    text = "\n".join(out)
+    assert "без участия человека работает" in text and "Vandal «Жнец»" in text
+    assert not riot.ssids  # проверочная сессия закрыта

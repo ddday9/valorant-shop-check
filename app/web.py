@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from .catalog import Catalog
 from .config import Settings, get_settings
 from .images import Images
+from .mobile_login import MobileLogins
 from .riot.errors import RiotError
 from .service import StoreService
 
@@ -61,6 +62,10 @@ def get_images(request: Request) -> Images:
     return request.app.state.images
 
 
+def get_mobile(request: Request) -> MobileLogins:
+    return request.app.state.mobile
+
+
 UserId = Annotated[int, Depends(current_user)]
 Service = Annotated[StoreService, Depends(get_service)]
 
@@ -81,6 +86,10 @@ class RateLimit:
         if len(hits) >= self._count:
             raise HTTPException(429, "Слишком много попыток. Подождите несколько минут.")
         hits.append(now)
+
+
+class MobileIn(BaseModel):
+    tz: str = Field(default="", max_length=64)
 
 
 class LinkIn(BaseModel):
@@ -128,6 +137,14 @@ def create_app(lifespan=None) -> FastAPI:
     @app.get("/api/me")
     async def me(user_id: UserId, service: Service):
         return await service.profile(user_id)
+
+    @app.post("/api/link/mobile", dependencies=[Depends(RateLimit(20, 600))])
+    async def mobile_start(body: MobileIn, user_id: UserId, mobile: Annotated[MobileLogins, Depends(get_mobile)]):
+        return await mobile.start(user_id, body.tz)
+
+    @app.get("/api/link/mobile")
+    async def mobile_status(user_id: UserId, mobile: Annotated[MobileLogins, Depends(get_mobile)]):
+        return mobile.status(user_id)
 
     @app.post("/api/link/start", dependencies=[Depends(RateLimit(15, 600))])
     async def link_start(user_id: UserId, service: Service):
